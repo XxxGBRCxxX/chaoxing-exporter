@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>超星题目导出器</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{width:286px;font:13px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#1f2328;background:#f6f8fa}
+  header{display:flex;align-items:center;gap:8px;padding:11px 14px;background:linear-gradient(135deg,#0d6259,#0f766e 60%,#14b8a6);color:#fff}
+  .logo{width:24px;height:24px;border-radius:7px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:13px}
+  .name{flex:1;font-size:13px;font-weight:650}
+  .pill{font-size:10.5px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.2);font-weight:600}
+  .pill.ok{background:#16a34a}.pill.bad{background:#dc2626}.pill.warn{background:#d97706}
+  .info{padding:9px 14px;background:#fff;border-bottom:1px solid #eef1f4;font-size:11.5px;color:#6e7781;line-height:1.7}
+  .info b{color:#134e4a}
+  .main{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+  button{font:inherit;cursor:pointer;border:1px solid #d8dee4;background:#fff;color:#24292f;border-radius:8px;padding:9px;font-size:12.5px;font-weight:600;transition:.15s}
+  button:hover{background:#f3f5f8}
+  button.pri{background:#0f766e;border-color:#0f766e;color:#fff}
+  button.pri:hover{background:#0d6259}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .sw{display:flex;align-items:center;gap:8px;padding:9px 14px;background:#fff;border-top:1px solid #eef1f4;font-size:12px;color:#41506b}
+  .sw input{width:auto}
+  .foot{padding:8px 14px 12px;font-size:10.5px;color:#a0a8b0;text-align:center}
+  code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">📄</div>
+  <div class="name">超星题目导出器</div>
+  <div class="pill" id="pill">检测中</div>
+</header>
+
+<div class="info" id="info">正在读取当前页面…</div>
+
+<div class="main">
+  <button class="pri" id="open">显示导出面板</button>
+  <button id="rescan">重新扫描</button>
+</div>
+
+<div class="sw">
+  <input type="checkbox" id="autoShow">
+  <label for="autoShow">打开页面时自动显示面板</label>
+</div>
+
+<div class="foot">
+  快捷键：页面上按 <code>Alt+E</code><br>
+  <span id="ver">v1.0.0</span>
+</div>
+
+<script src="popup.js"></script>
+</body>
+</html>

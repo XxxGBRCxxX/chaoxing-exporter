@@ -1,0 +1,254 @@
+/* 题目解析 —— 三类页面通用
+ * 策略：不赌 class 名，按「行」解析容器文本。
+ *   作业页 / 考试详情 / 章节自测 三种 DOM 结构差别很大，但 innerText 的形态高度一致：
+ *   题干若干行 → A. B. C. D. → 我的答案 / 正确答案 / 答案解析。
+ * 所以只认行形态，class 只用来定位容器。
+ */
+(function (g) {
+  'use strict';
+
+  const Q_SEL = [
+    '.questionLi', '.TiMu', '.mark_item', '.questionWrap',
+    '.questionItem', '.queDiv', '.TiKuTiMu'
+  ];
+
+  const SKIP_LINE = /^(AI讲解|Ai讲解|错题统计|纠错|收藏|添加笔记|已答|未答|重做|查看详情)$/;
+
+  const OPT_LINE = /^([A-Z])\s*[.、．:：)）]\s*(.+)$/;
+  const OPT_LINE2 = /^([A-Z])\s{2,}(.+)$/;
+  // 「A」单独一行、正文在下一行 —— 超星的选项是 <span>A</span><div>正文</div>，innerText 就会这样断
+  const BARE_KEY = /^([A-H])\s*[.、．:：)）]?$/;
+
+  const MINE_RE = /我的答案\s*[:：]\s*([^\s\n]+)/;
+  const CORRECT_RE = /正确答案\s*[:：]\s*([^\s\n]+)/;
+  const MARK_RE = /(?:答案|正确答案)\s*[:：]\s*([^\n]+)/;
+  const SCORE_RE = /得分\s*[:：]\s*([\d.]+)\s*分?/;
+  const ANALYSIS_RE = /(?:答案解析|解析)\s*[:：]\s*([\s\S]*)$/;
+  const TYPE_RE = /[（(【\[]\s*([^（()）【】\[\]\n]{0,12}题[^（()）【】\[\]\n]{0,8})\s*[)）】\]]/;
+
+  const MEDIA_EXT = /\.(mp3|m4a|wav|aac|ogg|oga|opus|flac|amr|mp4|m4v|webm|mov|avi|mkv)(\?|#|$)/i;
+
+  function norm(s) {
+    return String(s == null ? '' : s).replace(/\u00a0/g, ' ').trim();
+  }
+
+  function kindOf(name, url) {
+    const s = (name || '') + ' ' + (url || '');
+    return /\.(mp4|m4v|webm|mov|avi|mkv)(\?|#|$)/i.test(s) ? 'video' : 'audio';
+  }
+
+  /* ---------------- 容器收集 ---------------- */
+
+  function containers() {
+    for (const sel of Q_SEL) {
+      const list = Array.from(document.querySelectorAll(sel));
+      // 去掉嵌套的：如果祖先也是同类容器，只留最外层
+      const outer = list.filter((el) => !list.some((o) => o !== el && o.contains(el)));
+      if (outer.length >= 1) return outer;
+    }
+    return [];
+  }
+
+  /* ---------------- 单个题目 ---------------- */
+
+  function parseQuestion(el, no) {
+    const raw = norm(el.innerText).replace(/\r/g, '');
+    const lines = raw.split('\n').map(norm).filter(Boolean);
+
+    let type = '';
+    const options = [];
+    const stemLines = [];
+    let mine = '';
+    let correct = '';
+    let score = '';
+    let analysis = '';
+
+    for (let i = 0; i < lines.length; i++) {
+      const L = lines[i];
+
+      if (!type) {
+        const tm = L.match(TYPE_RE);
+        if (tm) type = tm[1].split(/[,，]/)[0].replace(/^[（(【\[]\s*|\s*[)）】\]]$/g, '').trim();
+      }
+
+      if (SKIP_LINE.test(L)) continue;
+
+      if (MINE_RE.test(L)) { mine = L.match(MINE_RE)[1].trim(); continue; }
+      if (CORRECT_RE.test(L)) { correct = L.match(CORRECT_RE)[1].trim(); continue; }
+      if (/^我?的?答案\s*[:：]/.test(L) || /^正确答案\s*[:：]/.test(L)) {
+        const mm = L.match(MARK_RE);
+        if (mm && !correct) correct = mm[1].trim();
+        continue;
+      }
+      if (SCORE_RE.test(L)) { if (!score) score = L.match(SCORE_RE)[1]; continue; }
+      if (/^得分\s*[:：]/.test(L) || /^本题得分/.test(L)) { continue; }
+
+      if (/^(答案解析|解析)\s*[:：]/.test(L)) {
+        const inline = L.replace(/^(答案解析|解析)\s*[:：]\s*/, '');
+        const rest = lines.slice(i + 1).join('\n');
+        analysis = norm(inline + (rest ? '\n' + rest : ''));
+        break; // 解析之后的内容归解析
+      }
+
+      const om = L.match(OPT_LINE) || L.match(OPT_LINE2);
+      if (om && om[2] && om[2].length > 0) {
+        options.push({ key: om[1], text: norm(om[2]) });
+        continue;
+      }
+
+      // 键名独占一行：吃下一行当正文
+      const bk = L.match(BARE_KEY);
+      if (bk) {
+        const next = lines[i + 1];
+        const isCtl = next && (BARE_KEY.test(next) || MINE_RE.test(next) || CORRECT_RE.test(next) ||
+          /^(答案解析|解析)\s*[:：]/.test(next) || SKIP_LINE.test(next));
+        if (next && !isCtl) {
+          options.push({ key: bk[1], text: norm(next) });
+          i++;
+          continue;
+        }
+      }
+
+      // 题号行：`1.` / `1、` / `(2)` 单独一行，丢掉
+      if (/^[(（]?\d{1,3}[)）.．、]?$/.test(L)) continue;
+
+      // 题干开头的 `1.(单选题)` 去掉标记后留文字
+      if (!options.length) {
+        const cleaned = L.replace(/^[(（]?\d{1,3}[)）.．、]?\s*/, '')
+          .replace(/[（(【\[]\s*[^（()）【】\[\]\n]{0,12}题[^（()）【】\[\]\n]{0,8}\s*[)）】\]]/g, '')
+          .trim();
+        if (cleaned) stemLines.push(cleaned);
+      }
+    }
+
+    let stem = norm(stemLines.join(' '));
+    // 去掉题干尾部的「(20.0分)」这种分值
+    stem = stem.replace(/[（(]\s*[\d.]+\s*分\s*[)）]\s*$/g, '').trim();
+
+    // 媒体
+    const media = [];
+    el.querySelectorAll('iframe[filename], iframe[data]').forEach((f) => {
+      const name = f.getAttribute('filename') || '';
+      const objectid = f.getAttribute('data') || f.getAttribute('objectid') || '';
+      if (name || objectid) media.push({ kind: kindOf(name), name, objectid, url: '' });
+    });
+    el.querySelectorAll('audio, video').forEach((m) => {
+      const src = m.currentSrc || m.src || '';
+      if (src && /^https?:/i.test(src)) {
+        media.push({ kind: m.tagName === 'VIDEO' ? 'video' : 'audio', name: '', objectid: '', url: src });
+      }
+    });
+    if (!media.length) {
+      // 兜底：文本里出现媒体文件名
+      const mm = raw.match(/([\w\-.\u4e00-\u9fa5]+\.(?:mp3|m4a|wav|mp4|webm|mov))/gi);
+      if (mm) Array.from(new Set(mm)).forEach((n) => media.push({ kind: kindOf(n), name: n, objectid: '', url: '' }));
+    }
+
+    return {
+      no, type, stem, options, mine, correct, score, analysis,
+      media: dedupeMedia(media)
+    };
+  }
+
+  function dedupeMedia(list) {
+    const seen = new Set();
+    return list.filter((m) => {
+      const k = (m.objectid || '') + '|' + (m.url || '') + '|' + (m.name || '');
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  /* ---------------- 页面标题 / 元信息 ---------------- */
+
+  function pageTitle() {
+    const cands = ['.mark_title', '.examTitle', '.subjectTitle', 'h1', '.workTitle', '.title'];
+    for (const sel of cands) {
+      const el = document.querySelector(sel);
+      const t = el && norm(el.innerText);
+      if (t && t.length <= 60) return t;
+    }
+    // 退到 document.title，去掉站点后缀
+    return norm(document.title).split(/[-—|]/)[0].trim() || '题目导出';
+  }
+
+  function pageMeta() {
+    const text = norm(document.body.innerText);
+    const out = [];
+    const grab = (re, label) => {
+      const m = text.match(re);
+      if (m) out.push(label + '：' + m[1].trim());
+    };
+    grab(/题\s*量\s*[:：]\s*(\d+)/, '题量');
+    grab(/满\s*分\s*[:：]\s*([\d.]+)/, '满分');
+    grab(/得分\s*[:：]\s*([\d.]+)/, '得分');
+    grab(/作答时间\s*[:：]\s*([^\n]{6,40})/, '作答时间');
+    grab(/考试时间\s*[:：]\s*([^\n]{6,40})/, '考试时间');
+    out.push('导出时间：' + new Date().toLocaleString('zh-CN'));
+    out.push('来源：' + location.href.split('?')[0]);
+    return out;
+  }
+
+  /* ---------------- 分节 ---------------- */
+
+  const TYPE_ORDER = ['单选题', '多选题', '判断题', '填空题', '简答题', '名词解释', '论述题', '计算题', '听力题', '阅读理解'];
+
+  function sectionize(questions) {
+    const groups = new Map();
+    questions.forEach((q) => {
+      let t = q.type || '其他';
+      // 「听力题, 16.0 分」这种带分数的，只留题型
+      t = t.split(/[,，]/)[0].trim() || '其他';
+      if (!groups.has(t)) groups.set(t, []);
+      groups.get(t).push(q);
+    });
+
+    const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    const keys = Array.from(groups.keys()).sort((a, b) => {
+      const ia = TYPE_ORDER.indexOf(a);
+      const ib = TYPE_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+
+    return keys.map((k, i) => ({
+      title: (CN[i] || i + 1) + '、' + k + '（共 ' + groups.get(k).length + ' 题）',
+      questions: groups.get(k)
+    }));
+  }
+
+  /* ---------------- 对外 ---------------- */
+
+  function parse() {
+    const els = containers();
+    const questions = els.map((el, i) => parseQuestion(el, i + 1));
+
+    // 过滤误抓：既没题干也没选项的（多半是说明块）
+    const valid = questions.filter((q) => q.stem || q.options.length);
+    valid.forEach((q, i) => { q.no = i + 1; });
+
+    return {
+      title: pageTitle(),
+      meta: pageMeta(),
+      sections: sectionize(valid),
+      questions: valid,
+      total: valid.length
+    };
+  }
+
+  /** 供后台取字节用：把 objectid 收成一张表 */
+  function mediaIndex(data) {
+    const map = new Map();
+    data.questions.forEach((q) => {
+      q.media.forEach((m) => {
+        if (!m.objectid) return;
+        if (!map.has(m.objectid)) {
+          map.set(m.objectid, { objectid: m.objectid, name: m.name || (m.objectid + '.mp3'), kind: m.kind });
+        }
+      });
+    });
+    return Array.from(map.values());
+  }
+
+  g.CXZ_EXTRACT = { parse, mediaIndex, containers, pageTitle, pageMeta };
+})(window);

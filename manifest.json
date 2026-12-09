@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "超星题目导出器",
+  "version": "1.0.0",
+  "description": "把超星考试 / 作业 / 课堂自测的题目导出成 Word、PDF 或 Markdown，音频视频单独打包",
+  "minimum_chrome_version": "111",
+
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"],
+
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+
+  "action": {
+    "default_title": "超星题目导出器",
+    "default_popup": "popup.html"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["*://*.chaoxing.com/*"],
+      "js": [
+        "lib/zip.js",
+        "lib/docx.js",
+        "lib/model.js",
+        "content/extract.js",
+        "content/ui.js",
+        "content/main.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+
+  "options_page": "popup.html"
+}
