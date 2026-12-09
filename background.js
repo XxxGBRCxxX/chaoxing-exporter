@@ -80,7 +80,18 @@ async function pool(items, origin, onTick) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!msg || msg.type !== 'CXZ_MEDIA') return;
+  if (!msg) return;
+
+  // 打印 / 另存为 PDF：存好 HTML，再开扩展自己的打印页
+  if (msg.type === 'CXZ_PRINT') {
+    chrome.storage.local.set({ cxzPrintHtml: msg.html || '' }, () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('print.html') });
+      reply({ ok: true });
+    });
+    return true;
+  }
+
+  if (msg.type !== 'CXZ_MEDIA') return;
 
   const origin = (sender.tab && sender.tab.url) ? new URL(sender.tab.url).origin : '';
   pool(msg.items || [], origin)

@@ -60,6 +60,7 @@ window.__CXZ_UI = (function () {
     '      <label class="r"><input type="checkbox" data-opt="correct" disabled>正确答案<span class="n" data-ref="cCorrect"></span></label>',
     '      <label class="r"><input type="checkbox" data-opt="analysis" disabled>答案解析<span class="n" data-ref="cAnalysis"></span></label>',
     '      <label class="r"><input type="checkbox" data-opt="score" disabled>得分<span class="n" data-ref="cScore"></span></label>',
+    '      <label class="r"><input type="checkbox" data-opt="mark" disabled>错题打 ※<span class="n" data-ref="cMark"></span></label>',
     '    </div>',
     '    <div class="grp"><h4>格式</h4>',
     '      <div class="fmt">',
@@ -76,7 +77,8 @@ window.__CXZ_UI = (function () {
     '  </div>',
     '  <div class="st" data-ref="st">就绪<div class="bar" data-ref="bar"><i></i></div></div>',
     '  <div class="ft"><button class="pri" data-act="go">导出压缩包</button>',
-    '    <button data-act="rescan" style="flex:0 0 76px">重扫</button></div>',
+    '    <button data-act="queue" style="flex:0 0 84px">加入队列</button>',
+    '    <button data-act="rescan" style="flex:0 0 62px">重扫</button></div>',
     '  <div class="toast" data-ref="toast"></div>',
     '</div>'
   ].join('');
@@ -98,7 +100,7 @@ window.__CXZ_UI = (function () {
     root.appendChild(box.firstElementChild);
 
     ['hd', 'sum', 'body', 'st', 'bar', 'toast', 'fmtTip',
-      'cMine', 'cCorrect', 'cAnalysis', 'cScore', 'cAudio', 'cVideo'].forEach((k) => {
+      'cMine', 'cCorrect', 'cAnalysis', 'cScore', 'cMark', 'cAudio', 'cVideo'].forEach((k) => {
       el[k] = root.querySelector('[data-ref="' + k + '"]');
     });
 
@@ -133,6 +135,9 @@ window.__CXZ_UI = (function () {
     root.querySelector('[data-act="rescan"]').onclick = () => {
       window.dispatchEvent(new CustomEvent('__cxz_rescan'));
     };
+    root.querySelector('[data-act="queue"]').onclick = () => {
+      window.dispatchEvent(new CustomEvent('__cxz_queue_add'));
+    };
 
     root.querySelectorAll('[data-fmt]').forEach((b) => {
       b.onclick = () => {
@@ -157,7 +162,7 @@ window.__CXZ_UI = (function () {
     const fmt = (root.querySelector('[data-fmt].on') || {}).dataset;
     return {
       mine: on('mine'), correct: on('correct'), analysis: on('analysis'),
-      score: on('score'), audio: on('audio'), video: on('video'),
+      score: on('score'), mark: on('mark'), audio: on('audio'), video: on('video'),
       fmt: (fmt && fmt.fmt) || 'docx'
     };
   }
@@ -192,6 +197,7 @@ window.__CXZ_UI = (function () {
     set('correct', el.cCorrect, (q) => q.correct);
     set('analysis', el.cAnalysis, (q) => q.analysis);
     set('score', el.cScore, (q) => q.score);
+    set('mark', el.cMark, (q) => q.judge === 'wrong');
 
     const audios = [], videos = [];
     qs.forEach((q) => (q.media || []).forEach((m) => (m.kind === 'video' ? videos : audios).push(m)));
@@ -202,12 +208,14 @@ window.__CXZ_UI = (function () {
 
     const mediaCount = audios.length + videos.length;
     el.sum.innerHTML = '<b>' + esc(d.title || '未命名') + '</b> · ' + qs.length + ' 题' +
-      (mediaCount ? ' · ' + mediaCount + ' 个媒体' : '');
+      (mediaCount ? ' · ' + mediaCount + ' 个媒体' : '') +
+      (queueN ? ' · 队列 <b>' + queueN + '</b> 项' : '');
 
     const go = root.querySelector('[data-act="go"]');
     go.disabled = !qs.length;
   }
 
+  let queueN = 0;
   let tt = null;
   function toast(m) {
     if (!el.toast) return;
@@ -239,5 +247,10 @@ window.__CXZ_UI = (function () {
     w.style.display = (w.style.display === 'none') ? 'flex' : 'none';
   }
 
-  return { mount, show, hide, toggle, fill, toast, status, busy, readOpts, getData: () => data };
+  function setQueue(n) {
+    queueN = n || 0;
+    if (data) fill(data);
+  }
+
+  return { mount, show, hide, toggle, fill, toast, status, busy, readOpts, setQueue, getData: () => data };
 })();

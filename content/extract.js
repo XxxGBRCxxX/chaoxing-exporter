@@ -12,7 +12,10 @@
     '.questionItem', '.queDiv', '.TiKuTiMu',
     // 随堂练习 / 答题结果（mobilelearn.chaoxing.com/page/quiz/...）
     //   #main.submission-container > .question-box > .left-question-list > .question-item
-    '.question-item'
+    '.question-item',
+    // 考试详情 / 已批改答卷（exam-ans/exam/test/reVersionPaperMarkContentNew）
+    //   div.marBom60.questionLi > div.aiArea > div.aiAreaContent
+    '.marBom60'
   ];
 
   const SKIP_LINE = /^(AI讲解|Ai讲解|错题统计|纠错|收藏|添加笔记|已答|未答|重做|查看详情)$/;
@@ -123,6 +126,9 @@
         continue;
       }
       if (SCORE_RE.test(L)) { if (!score) score = L.match(SCORE_RE)[1]; continue; }
+      // 考试详情页的分值只有「2.0分」这一行
+      const psc = L.match(/^(\d+(?:\.\d+)?)\s*分$/);
+      if (psc) { if (!score) score = psc[1]; continue; }
       // 「2积分」（随堂练习的 score-txt）
       const jf = L.match(/^(\d+(?:\.\d+)?)\s*积分$/);
       if (jf) { if (!score) score = jf[1]; continue; }
@@ -198,8 +204,22 @@
       if (mm) Array.from(new Set(mm)).forEach((n) => media.push({ kind: kindOf(n), name: n, objectid: '', url: '' }));
     }
 
+    // 考试详情页用图标表达对错，没有「正确答案」这几个字
+    let judge = '';
+    if (el.querySelector('.marking_dui')) judge = 'right';
+    else if (el.querySelector('.marking_cuo')) judge = 'wrong';
+
+    // 「(单选题, 2.0 分)」里还有分值
+    let points = '';
+    const sh = el.querySelector('.colorShallow');
+    if (sh) {
+      const tm = norm(sh.innerText).match(/(\d+(?:\.\d+)?)\s*分/);
+      if (tm) points = tm[1];
+    }
+    if (!score && points) score = points;
+
     return {
-      no, type, stem, options, mine, correct, score, analysis,
+      no, type, stem, options, mine, correct, score, analysis, judge,
       media: dedupeMedia(media)
     };
   }
@@ -271,6 +291,34 @@
     }));
   }
 
+  /** 考试详情页有自己的分节标题（h2.type_tit），用它比按题型重排更贴原卷 */
+  function sectionizeByHeads(pairs) {
+    const heads = Array.from(document.querySelectorAll('h2.type_tit'));
+    if (!heads.length) return null;
+    const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    const groups = [];
+    pairs.forEach(({ q, el }) => {
+      let hit = null;
+      heads.forEach((h) => {
+        if (h === el || h.contains(el)) return;
+        if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) hit = h;
+      });
+      let g = groups[groups.length - 1];
+      if (!g || g._h !== hit) { g = { title: '', questions: [], _h: hit }; groups.push(g); }
+      g.questions.push(q);
+    });
+    groups.forEach((g, i) => {
+      const raw = g._h ? norm(g._h.innerText).replace(/\s+/g, ' ').trim() : '';
+      const bare = raw.replace(/^[一二三四五六七八九十]+\s*[.、．]\s*/, '');
+      delete g._h;
+      g.title = bare
+        ? (CN[i] || String(i + 1)) + '、' + bare
+        : (CN[i] || String(i + 1)) + '、' + ((g.questions[0] && g.questions[0].type) || '题目') +
+          '（共 ' + g.questions.length + ' 题）';
+    });
+    return groups.length ? groups : null;
+  }
+
   /* ---------------- 对外 ---------------- */
 
   function parse() {
@@ -287,7 +335,7 @@
     return {
       title: pageTitle(),
       meta: pageMeta(),
-      sections: sectionize(valid),
+      sections: sectionizeByHeads(kept) || sectionize(valid),
       questions: valid,
       total: valid.length
     };

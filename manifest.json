@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "超星题目导出器",
-  "version": "1.0.1",
-  "description": "把超星考试 / 作业 / 课堂自测的题目导出成 Word、PDF 或 Markdown，音频视频单独打包",
+  "version": "1.1.0",
+  "description": "把超星考试 / 作业 / 课堂自测的题目导出成 Word、PDF 或 Markdown，支持多份拼接",
   "minimum_chrome_version": "111",
   "permissions": [
     "storage"

@@ -5,7 +5,7 @@
 <title>超星题目导出器</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{width:286px;font:13px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#1f2328;background:#f6f8fa}
+  body{width:326px;font:13px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:#1f2328;background:#f6f8fa}
   header{display:flex;align-items:center;gap:8px;padding:11px 14px;background:linear-gradient(135deg,#0d6259,#0f766e 60%,#14b8a6);color:#fff}
   .logo{width:24px;height:24px;border-radius:7px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:13px}
   .name{flex:1;font-size:13px;font-weight:650}
@@ -13,16 +13,35 @@
   .pill.ok{background:#16a34a}.pill.bad{background:#dc2626}.pill.warn{background:#d97706}
   .info{padding:9px 14px;background:#fff;border-bottom:1px solid #eef1f4;font-size:11.5px;color:#6e7781;line-height:1.7}
   .info b{color:#134e4a}
-  .main{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+  .sec{padding:11px 14px 0}
+  .sec>h4{font-size:10.5px;color:#8c959f;font-weight:600;letter-spacing:.4px;margin-bottom:7px;
+    display:flex;align-items:center;gap:6px}
+  .sec>h4 .cnt{background:#e0f2f1;color:#0f766e;border-radius:99px;padding:0 7px;font-size:10px;font-weight:700}
+  .sec>h4 .sp{flex:1}
+  .sec>h4 button{font:inherit;font-size:10.5px;padding:2px 9px;border-radius:6px;border:1px solid #d8dee4;
+    background:#fff;cursor:pointer;color:#57606a;font-weight:500}
+  .qlist{display:flex;flex-direction:column;gap:5px;max-height:132px;overflow:auto}
+  .qi{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #e6eaee;border-radius:7px;padding:5px 8px;font-size:11.5px}
+  .qi .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#41506b}
+  .qi .n{color:#8c959f;font-size:10.5px}
+  .qi button{border:0;background:transparent;color:#a0a8b0;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+  .qi button:hover{color:#cf222e}
+  .empty{color:#a0a8b0;font-size:11.5px;text-align:center;padding:12px;background:#fff;border:1px dashed #dde3e9;border-radius:8px}
+  .main{padding:10px 14px 0;display:flex;flex-direction:column;gap:8px}
+  .row2{display:flex;gap:8px}
   button{font:inherit;cursor:pointer;border:1px solid #d8dee4;background:#fff;color:#24292f;border-radius:8px;padding:9px;font-size:12.5px;font-weight:600;transition:.15s}
   button:hover{background:#f3f5f8}
   button.pri{background:#0f766e;border-color:#0f766e;color:#fff}
   button.pri:hover{background:#0d6259}
   button:disabled{opacity:.5;cursor:not-allowed}
-  .sw{display:flex;align-items:center;gap:8px;padding:9px 14px;background:#fff;border-top:1px solid #eef1f4;font-size:12px;color:#41506b}
+  .opts{display:flex;flex-wrap:wrap;gap:10px 14px;font-size:11.5px;color:#41506b}
+  .opts label{display:flex;align-items:center;gap:5px;cursor:pointer}
+  .opts input{width:auto;margin:0}
+  .sw{display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:12px;color:#41506b}
   .sw input{width:auto}
-  .foot{padding:8px 14px 12px;font-size:10.5px;color:#a0a8b0;text-align:center}
+  .foot{padding:8px 14px 12px;font-size:10.5px;color:#a0a8b0;text-align:center;border-top:1px solid #eef1f4;margin-top:10px}
   code{background:#eef1f4;padding:1px 5px;border-radius:4px;font-size:11px}
+  #title{font-size:11.5px;color:#134e4a;margin-top:6px}
 </style>
 </head>
 <body>
@@ -34,9 +53,32 @@
 
 <div class="info" id="info">正在读取当前页面…</div>
 
+<div class="sec">
+  <h4>导出队列<span class="cnt" id="qCnt">0</span><span class="sp"></span>
+    <button id="qClear">清空</button></h4>
+  <div class="qlist" id="qList"><div class="empty">还没加入任何材料<br>在页面上点「加入队列」</div></div>
+  <div id="title"></div>
+</div>
+
+<div class="sec">
+  <h4>导出标注</h4>
+  <div class="opts">
+    <label><input type="checkbox" id="oCorrect" checked>正确答案（绿）</label>
+    <label><input type="checkbox" id="oMine" checked>我的答案（蓝）</label>
+    <label><input type="checkbox" id="oMark" checked>错题打 ✗</label>
+    <label><input type="checkbox" id="oAnalysis">解析</label>
+  </div>
+</div>
+
 <div class="main">
-  <button class="pri" id="open">显示导出面板</button>
-  <button id="rescan">重新扫描</button>
+  <div class="row2">
+    <button class="pri" id="expDocx" style="flex:2">导出 Word</button>
+    <button id="expPdf" style="flex:1">PDF</button>
+  </div>
+  <div class="row2">
+    <button id="expMd">Markdown</button>
+    <button id="open">显示面板</button>
+  </div>
 </div>
 
 <div class="sw">
@@ -45,10 +87,13 @@
 </div>
 
 <div class="foot">
-  快捷键：页面上按 <code>Alt+E</code><br>
+  页面上按 <code>Alt+E</code> 也可开面板<br>
   <span id="ver">v1.0.0</span>
 </div>
 
+<script src="lib/zip.js"></script>
+<script src="lib/docx.js"></script>
+<script src="lib/model.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>
