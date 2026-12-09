@@ -9,7 +9,10 @@
 
   const Q_SEL = [
     '.questionLi', '.TiMu', '.mark_item', '.questionWrap',
-    '.questionItem', '.queDiv', '.TiKuTiMu'
+    '.questionItem', '.queDiv', '.TiKuTiMu',
+    // 随堂练习 / 答题结果（mobilelearn.chaoxing.com/page/quiz/...）
+    //   #main.submission-container > .question-box > .left-question-list > .question-item
+    '.question-item'
   ];
 
   const SKIP_LINE = /^(AI讲解|Ai讲解|错题统计|纠错|收藏|添加笔记|已答|未答|重做|查看详情)$/;
@@ -46,7 +49,46 @@
       const outer = list.filter((el) => !list.some((o) => o !== el && o.contains(el)));
       if (outer.length >= 1) return outer;
     }
-    return [];
+    return guessContainers();
+  }
+
+  /* 兜底：所有已知选择器都没命中时，按「重复的兄弟块」猜。
+   * 超星改版很勤，class 名字会变，但「一题一块、兄弟排列」这个形态很少变。
+   * 判据（全部满足才认）：
+   *   1. 同一父节点下，同 tag+class 的兄弟 ≥ 2 个
+   *   2. 每块至少有两个 li，或者文本里至少出现两行 A./B. 选项
+   *   3. 取满足条件里块数最多的那一组（并列取文本更长的）
+   */
+  function guessContainers() {
+    const groups = new Map();
+    document.querySelectorAll('[class*="question"], [class*="Question"], [class*="timu"], [class*="TiMu"]')
+      .forEach((el) => {
+        const p = el.parentElement;
+        if (!p) return;
+        const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).sort().join('.') : '';
+        const sig = el.tagName + '|' + cls + '|' + (p.id || p.tagName);
+        if (!groups.has(sig)) groups.set(sig, []);
+        groups.get(sig).push(el);
+      });
+
+    let best = [];
+    let bestLen = 0;
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const ok = list.every((el) => {
+        if (el.querySelectorAll('li').length >= 2) return true;
+        const t = el.innerText || '';
+        return (t.match(/^[A-H]\s*[.、．]/gm) || []).length >= 2;
+      });
+      if (!ok) continue;
+      const len = list.reduce((a, el) => a + (el.innerText || '').length, 0);
+      if (list.length > best.length || (list.length === best.length && len > bestLen)) {
+        best = list;
+        bestLen = len;
+      }
+    }
+    // 去掉互相嵌套的
+    return best.filter((el) => !best.some((o) => o !== el && o.contains(el)));
   }
 
   /* ---------------- 单个题目 ---------------- */
@@ -81,12 +123,24 @@
         continue;
       }
       if (SCORE_RE.test(L)) { if (!score) score = L.match(SCORE_RE)[1]; continue; }
+      // 「2积分」（随堂练习的 score-txt）
+      const jf = L.match(/^(\d+(?:\.\d+)?)\s*积分$/);
+      if (jf) { if (!score) score = jf[1]; continue; }
       if (/^得分\s*[:：]/.test(L) || /^本题得分/.test(L)) { continue; }
 
       if (/^(答案解析|解析)\s*[:：]/.test(L)) {
         const inline = L.replace(/^(答案解析|解析)\s*[:：]\s*/, '');
         const rest = lines.slice(i + 1).join('\n');
-        analysis = norm(inline + (rest ? '\n' + rest : ''));
+        // 解析之后还有「2积分」这类尾巴，先把积分捞出来再截断
+        if (!score) {
+          const jm = rest.match(/(?:^|\n)\s*(\d+(?:\.\d+)?)\s*积分\s*$/);
+          if (jm) score = jm[1];
+        }
+        // 解析尾巴上常挂着「2积分」「AI讲解」这类噪声，去掉
+        analysis = norm(inline + (rest ? '\n' + rest : ''))
+          .replace(/\n?\s*\d+(?:\.\d+)?\s*积分\s*$/g, '')
+          .replace(/\n?\s*AI讲解\s*$/g, '')
+          .trim();
         break; // 解析之后的内容归解析
       }
 
@@ -221,10 +275,13 @@
 
   function parse() {
     const els = containers();
-    const questions = els.map((el, i) => parseQuestion(el, i + 1));
+    const raw = els.map((el, i) => ({ q: parseQuestion(el, i + 1), el }));
 
     // 过滤误抓：既没题干也没选项的（多半是说明块）
-    const valid = questions.filter((q) => q.stem || q.options.length);
+    const kept = raw.filter((x) => x.q.stem || x.q.options.length);
+    // 题型有时只出现在分节标题上（「一.简答题（共1题,100.0分）」），题干里没有
+    inheritSectionTypes(kept);
+    const valid = kept.map((x) => x.q);
     valid.forEach((q, i) => { q.no = i + 1; });
 
     return {
@@ -234,6 +291,33 @@
       questions: valid,
       total: valid.length
     };
+  }
+
+  /** 题型补全：找「一.简答题（共N题…）」这类分节标题，按文档顺序补给后面的题 */
+  function inheritSectionTypes(pairs) {
+    const HEAD = /^[一二三四五六七八九十]+\s*[.、．]\s*([^\s（(]{1,10}?题)\s*[（(]\s*共/;
+    const heads = [];
+    document.querySelectorAll('h1,h2,h3,h4,h5,div,span,p,strong,b').forEach((el) => {
+      const t = (el.innerText || '').trim();
+      if (!t || t.length > 40) return;
+      const m = t.match(HEAD);
+      if (!m) return;
+      // 只留最内层那个（外层 div 的 innerText 也包含整段）
+      if (el.querySelector('h1,h2,h3,h4,h5')) return;
+      heads.push({ el, type: m[1].trim() });
+    });
+    if (!heads.length) return;
+
+    pairs.forEach(({ q, el }) => {
+      if (q.type) return;
+      let best = null;
+      heads.forEach((h) => {
+        if (h.el === el || h.el.contains(el)) return;
+        const pos = h.el.compareDocumentPosition(el);
+        if (pos & Node.DOCUMENT_POSITION_FOLLOWING) best = h;
+      });
+      if (best) q.type = best.type;
+    });
   }
 
   /** 供后台取字节用：把 objectid 收成一张表 */
