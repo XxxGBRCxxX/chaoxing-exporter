@@ -152,7 +152,8 @@
 
       const om = L.match(OPT_LINE) || L.match(OPT_LINE2);
       if (om && om[2] && om[2].length > 0) {
-        options.push({ key: om[1], text: norm(om[2]) });
+        const txt = norm(om[2]);
+        options.push({ key: om[1], text: txt || '（图）' });
         continue;
       }
 
@@ -198,6 +199,34 @@
         media.push({ kind: m.tagName === 'VIDEO' ? 'video' : 'audio', name: '', objectid: '', url: src });
       }
     });
+    // LaTeX 源：超星的公式有时同时留了公式源码（MathML annotation / .tex / data-latex）
+    const latex = [];
+    const pushTex = (s) => {
+      const v = String(s || '').replace(/^\s*\$+|\$+\s*$/g, '').trim();
+      if (v && v.length < 400 && !latex.includes(v)) latex.push(v);
+    };
+    el.querySelectorAll('annotation[encoding*="tex"], annotation[encoding*="TeX"]').forEach((a) => pushTex(a.textContent));
+    el.querySelectorAll('.tex, [data-latex]').forEach((a) => pushTex(a.getAttribute('data-latex') || a.textContent));
+    el.querySelectorAll('img[alt]').forEach((im) => {
+      const alt = im.getAttribute('alt') || '';
+      const looksTex = alt.indexOf('\\(') >= 0 || alt.indexOf('\\[') >= 0 || alt.indexOf('\\begin{') >= 0 || /[\^_]\{?\d/.test(alt);
+      if (looksTex) pushTex(alt);
+    });
+
+    // 题内图片（题图 / 表格截图）；跳过对错图标与 1px 占位
+    const images = [];
+    el.querySelectorAll('img').forEach((im) => {
+      const cls = String(im.className || '') + ' ' + String(im.getAttribute('class') || '');
+      if (/marking_|answerIcon|icon_/i.test(cls)) return;
+      const src = im.currentSrc || im.src || im.getAttribute('data-src') || '';
+      if (!src || !/^https?:/i.test(src)) return;
+      const w = im.naturalWidth || Number(im.getAttribute('width')) || 0;
+      const h = im.naturalHeight || Number(im.getAttribute('height')) || 0;
+      // 只丢 1~2px 的占位符；公式图常常只有几十像素宽，不能按大小筛
+      if (w && w <= 2) return;
+      images.push({ url: src, w, h, alt: norm(im.alt || '') });
+    });
+
     if (!media.length) {
       // 兜底：文本里出现媒体文件名
       const mm = raw.match(/([\w\-.\u4e00-\u9fa5]+\.(?:mp3|m4a|wav|mp4|webm|mov))/gi);
@@ -205,8 +234,10 @@
     }
 
     // 考试详情页用图标表达对错，没有「正确答案」这几个字
+    // 注意顺序：半对可能同时带「对」的图标，所以先判半对
     let judge = '';
-    if (el.querySelector('.marking_dui')) judge = 'right';
+    if (el.querySelector('.marking_ban, .marking_half, .marking_bandui')) judge = 'half';
+    else if (el.querySelector('.marking_dui')) judge = 'right';
     else if (el.querySelector('.marking_cuo')) judge = 'wrong';
 
     // 「(单选题, 2.0 分)」里还有分值
@@ -218,10 +249,29 @@
     }
     if (!score && points) score = points;
 
+    // 打了满分对勾（不是半对、不是错）却没给「正确答案」时，我的答案就是正确答案
+    let correctAssumed = false;
+    if (!correct && judge === 'right' && mine) {
+      correct = mine;
+      correctAssumed = true;
+    }
+
     return {
-      no, type, stem, options, mine, correct, score, analysis, judge,
-      media: dedupeMedia(media)
+      no, type, stem, options, mine, correct, score, analysis, judge, correctAssumed,
+      media: dedupeMedia(media),
+      images: dedupeImages(images),
+      latex: latex.slice(0, 12)
     };
+  }
+
+  function dedupeImages(list) {
+    const seen = new Set();
+    return list.filter((im) => {
+      const k = im.url;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   function dedupeMedia(list) {

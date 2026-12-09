@@ -81,13 +81,128 @@
   function setQueue(q) {
     return new Promise((res) => {
       chrome.storage.local.set({ [QKEY]: q }, () => {
-        if (UI().setQueue) UI().setQueue(q.length);
+        if (UI().renderQueue) UI().renderQueue(q);
+        else if (UI().setQueue) UI().setQueue(q.length);
         res(q);
       });
     });
   }
 
+  /** 队列增删改序：op = up / down / del / clear */
+  async function queueOp(detail) {
+    const q = await getQueue();
+    const op = detail && detail.op;
+    const i = detail && detail.index;
+
+    if (op === 'clear') {
+      await setQueue([]);
+      UI().toast('队列已清空');
+      return;
+    }
+    if (typeof i !== 'number' || i < 0 || i >= q.length) return;
+
+    if (op === 'del') {
+      const [gone] = q.splice(i, 1);
+      await setQueue(q);
+      UI().toast('已移除「' + ((gone && gone.title) || '未命名') + '」');
+    } else if (op === 'up' && i > 0) {
+      [q[i - 1], q[i]] = [q[i], q[i - 1]];
+      await setQueue(q);
+    } else if (op === 'down' && i < q.length - 1) {
+      [q[i + 1], q[i]] = [q[i], q[i + 1]];
+      await setQueue(q);
+    }
+  }
+
   /** 当前页解析结果的快照：只留导出要用的字段 */
+  /** 底部那颗「加入/移除队列」：在就移除，不在就加入 */
+  async function queueToggle() {
+    const q = await getQueue();
+    const at = q.findIndex((x) => x.href === location.href);
+    if (at >= 0) {
+      q.splice(at, 1);
+      await setQueue(q);
+      UI().toast('已从队列移除（剩 ' + q.length + ' 项）');
+    } else {
+      const cur = scan(true);
+      if (!cur || !cur.total) { UI().toast('这个页面没识别到题目'); return; }
+      q.push(snapshot(cur));
+      await setQueue(q);
+      UI().toast('已加入队列（共 ' + q.length + ' 项）');
+    }
+    refreshQueueBtn();
+  }
+
+  /** 让按钮文案跟队列同步 */
+  async function refreshQueueBtn() {
+    const q = await getQueue();
+    if (UI().setQueueBtn) UI().setQueueBtn(q.some((x) => x.href === location.href));
+  }
+
+  /** 只导当前这一页：docx 直接下，pdf 走打印页 */
+  async function exportOne(fmt) {
+    if (busy) return;
+    busy = true;
+    UI().busy(true);
+    try {
+      const cur = scan(true);
+      if (!cur || !cur.total) throw new Error('这个页面没识别到题目');
+
+      const opts = UI().readOpts();
+      const baseOpts = {
+        mine: opts.mine, correct: opts.correct, analysis: opts.analysis,
+        score: opts.score, mark: opts.mark, latex: opts.latex
+      };
+
+      const one = window.CXZ_MODEL.mergeDocs([snapshot(cur)]);
+      if (!one.total) throw new Error('没有可导出的题目');
+      const model = window.CXZ_MODEL.buildBlocks({
+        title: one.title, meta: one.meta, sections: one.sections, opts: baseOpts
+      });
+
+      /* 题图 */
+      const imgList = [];
+      const seen = new Set();
+      (model.blocks || []).forEach((b) => (b.images || []).forEach((im) => {
+        if (!im.url || seen.has(im.url)) return;
+        seen.add(im.url);
+        imgList.push({ url: im.url, w: im.w, h: im.h });
+      }));
+
+      let assets = [];
+      if (imgList.length) {
+        UI().status('抓取题图 0/' + imgList.length + '…', '', 20);
+        const ar = await askBackground({ type: 'CXZ_ASSET', items: imgList });
+        assets = ((ar && ar.files) || []).filter((f) => f.ok && f.b64).map((f) => ({
+          url: f.url, data: b64ToU8(f.b64), w: f.w, h: f.h, ext: f.ext
+        }));
+      }
+
+      const name0 = safeName(one.title) || '题目';
+
+      if (fmt === 'pdf') {
+        const html = window.CXZ_MODEL.toHtml(model);
+        openPrint(html);
+        UI().status('已打开打印页：在打印对话框里选「另存为 PDF」', 'ok', 100);
+        UI().toast('记得勾选「背景图形」，否则答案颜色和分隔线会丢');
+      } else if (fmt === 'md') {
+        download(new TextEncoder().encode(window.CXZ_MODEL.toMarkdown(model)),
+          name0 + '-' + stamp() + '.md', 'text/markdown');
+        UI().status('完成：' + one.total + ' 题 → .md', 'ok', 100);
+      } else {
+        const bytes = window.CXZ_DOCX.build(model, assets);
+        download(bytes, name0 + '-' + stamp() + '.docx',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        UI().status('完成：' + one.total + ' 题 → ' + name0 + '.docx', 'ok', 100);
+      }
+    } catch (e) {
+      UI().status('导出失败：' + e.message, 'err', 0);
+    } finally {
+      busy = false;
+      UI().busy(false);
+    }
+  }
+
   function snapshot(d) {
     return {
       title: d.title || '未命名',
@@ -113,6 +228,7 @@
     const i = q.findIndex((x) => x.href === cur.href);
     if (i >= 0) q[i] = cur; else q.push(cur);
     await setQueue(q);
+    if (UI().switchPane) UI().switchPane('queue');
     UI().toast(i >= 0 ? '已更新队列中的这一页（共 ' + q.length + ' 项）'
       : '已加入队列（共 ' + q.length + ' 项）');
     UI().status('队列现有 ' + q.length + ' 项，可以换页继续加，或直接导出拼接结果', 'ok', 0);
@@ -136,11 +252,13 @@
       }
       if (!items.length) throw new Error('这个页面没识别到题目');
 
+      const baseOpts = {
+        mine: opts.mine, correct: opts.correct, analysis: opts.analysis,
+        score: opts.score, mark: opts.mark, latex: opts.latex
+      };
+
       const merged = window.CXZ_MODEL.mergeDocs(items);
-      const model = window.CXZ_MODEL.buildBlocks({
-        title: merged.title, meta: merged.meta, sections: merged.sections,
-        opts: { mine: opts.mine, correct: opts.correct, analysis: opts.analysis, score: opts.score, mark: opts.mark }
-      });
+      const split = opts.mode === 'split' && items.length > 1;
 
       const base = safeName(merged.title);
       const files = [];
@@ -148,14 +266,75 @@
 
       UI().status('生成文档（' + merged.total + ' 题 / ' + items.length + ' 份）…', '', 10);
 
-      if (opts.fmt === 'docx') {
-        files.push({ name: base + '.docx', data: window.CXZ_DOCX.build(model) });
-      } else if (opts.fmt === 'md') {
-        files.push({ name: base + '.md', data: enc.encode(window.CXZ_MODEL.toMarkdown(model)) });
+      /* 一组 = 一份文档。合并模式只有一组；分开模式每个材料一组 */
+      const jobs = [];
+      if (split) {
+        const used = new Set();
+        items.forEach((it, i) => {
+          const one = window.CXZ_MODEL.mergeDocs([it]);
+          if (!one.total) return;
+          let nm = safeName(it.title || one.title) || ('材料' + (i + 1));
+          let k = 1;
+          while (used.has(nm)) nm = nm + '-' + (++k);
+          used.add(nm);
+          jobs.push({
+            name: nm,
+            model: window.CXZ_MODEL.buildBlocks({
+              title: one.title, meta: one.meta, sections: one.sections, opts: baseOpts
+            })
+          });
+        });
       } else {
-        const html = window.CXZ_MODEL.toHtml(model);
-        files.push({ name: base + '.html', data: enc.encode(html) });
-        openPrint(html);
+        jobs.push({
+          name: base,
+          model: window.CXZ_MODEL.buildBlocks({
+            title: merged.title, meta: merged.meta, sections: merged.sections, opts: baseOpts
+          })
+        });
+      }
+      if (!jobs.length) throw new Error('没有可导出的题目');
+
+      const model = jobs[0].model;   // 原文.md / data.json 用第一份；合并模式下它就是全部
+
+      /* 题图：抓成字节才能嵌进 docx；抓不到的也会列在 zip 里当链接 */
+      const imgList = [];
+      const imgSeen = new Set();
+      jobs.forEach((j) => (j.model.blocks || []).forEach((b) => {
+        (b.images || []).forEach((im) => {
+          if (!im.url || imgSeen.has(im.url)) return;
+          imgSeen.add(im.url);
+          imgList.push({ url: im.url, w: im.w, h: im.h });
+        });
+      }));
+
+      let assets = [];
+      if (imgList.length) {
+        UI().status('抓取题图 0/' + imgList.length + '…', '', 5);
+        const ar = await askBackground({ type: 'CXZ_ASSET', items: imgList });
+        const got = (ar && ar.files) || [];
+        assets = got.filter((f) => f.ok && f.b64).map((f) => ({
+          url: f.url, data: b64ToU8(f.b64), w: f.w, h: f.h, ext: f.ext
+        }));
+        const bad = got.filter((f) => !f.ok);
+        if (bad.length) UI().toast(bad.length + ' 张题图没抓到（' + (bad[0].error || '') + '）');
+        // 原图也放进 zip，md/html 用户能用
+        assets.forEach((a, i) => {
+          let ext = String(a.ext || 'png').toLowerCase().replace('jpeg', 'jpg');
+          if (!/^(png|jpg|gif|webp)$/.test(ext)) ext = 'png';
+          files.push({ name: 'media/fig-' + (i + 1) + '.' + ext, data: a.data });
+        });
+      }
+
+      for (const job of jobs) {
+        if (opts.fmt === 'docx') {
+          files.push({ name: job.name + '.docx', data: window.CXZ_DOCX.build(job.model, assets) });
+        } else if (opts.fmt === 'md') {
+          files.push({ name: job.name + '.md', data: enc.encode(window.CXZ_MODEL.toMarkdown(job.model)) });
+        } else {
+          const html = window.CXZ_MODEL.toHtml(job.model);
+          files.push({ name: job.name + '.html', data: enc.encode(html) });
+          if (jobs.length === 1) openPrint(html);
+        }
       }
 
       files.push({ name: '原文.md', data: enc.encode(window.CXZ_MODEL.toMarkdown(model)) });
@@ -234,6 +413,9 @@
   window.addEventListener('__cxz_export', (e) => doExport(e.detail || {}));
   window.addEventListener('__cxz_rescan', () => scan(false));
   window.addEventListener('__cxz_queue_add', queueAdd);
+  window.addEventListener('__cxz_queue_op', (e) => queueOp(e.detail || {}));
+  window.addEventListener('__cxz_queue_toggle', queueToggle);
+  window.addEventListener('__cxz_export_one', (e) => exportOne((e.detail || {}).fmt || 'docx'));
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg || !msg.type) return;
@@ -259,7 +441,10 @@
   /* 启动 */
   chrome.storage.local.get({ autoShow: true }, (c) => {
     const d = scan(true);
-    getQueue().then((q) => { if (UI().setQueue) UI().setQueue(q.length); });
+    getQueue().then((q) => {
+      if (UI().renderQueue) UI().renderQueue(q);
+      refreshQueueBtn();
+    });
     if (c.autoShow && d && d.total) {
       UI().show();
       UI().status('已识别 ' + d.total + ' 题，选好要导出的内容', 'ok', 0);

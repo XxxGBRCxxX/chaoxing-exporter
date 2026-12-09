@@ -60,6 +60,15 @@ async function fetchOne(item, origin) {
   }
 }
 
+function toB64(bytes) {
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  }
+  return btoa(s);
+}
+
 async function pool(items, origin, onTick) {
   const out = new Array(items.length);
   let next = 0;
@@ -88,6 +97,32 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       chrome.tabs.create({ url: chrome.runtime.getURL('print.html') });
       reply({ ok: true });
     });
+    return true;
+  }
+
+  // 题目里的图片：抓成 base64 交给内容脚本内嵌进 docx
+  if (msg.type === 'CXZ_ASSET') {
+    const list = msg.items || [];
+    Promise.all(list.map(async (it) => {
+      try {
+        const r = await fetch(it.url, { credentials: 'include' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const buf = new Uint8Array(await r.arrayBuffer());
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        let ext = 'png';
+        if (ct.indexOf('jpeg') >= 0) ext = 'jpg';
+        else if (ct.indexOf('gif') >= 0) ext = 'gif';
+        else if (ct.indexOf('webp') >= 0) ext = 'webp';
+        else {
+          const m = String(it.url).match(/\.(png|jpe?g|gif|webp)(\?|$)/i);
+          if (m) ext = m[1].toLowerCase().replace('jpeg', 'jpg');
+        }
+        return { ok: true, url: it.url, w: it.w || 0, h: it.h || 0, ext, b64: toB64(buf) };
+      } catch (e) {
+        return { ok: false, url: it.url, error: e.message };
+      }
+    })).then((files) => reply({ ok: true, files }))
+      .catch((e) => reply({ ok: false, error: e.message, files: [] }));
     return true;
   }
 
