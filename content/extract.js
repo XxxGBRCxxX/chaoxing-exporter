@@ -183,6 +183,13 @@
     }
 
     let stem = norm(stemLines.join(' '));
+    // 超星把题干单独放在 <h3 class="mark_name"><span class="qtContent"> 里，
+    // 那里没有选项和「:;」这类批阅标记 —— 有就直接用它，别拿整块的文本
+    const qt = el.querySelector('.qtContent');
+    if (qt) {
+      const s2 = norm(qt.textContent).replace(/\s+/g, ' ').trim();
+      if (s2 && s2.length >= 2) stem = s2;
+    }
     // 去掉题干尾部的「(20.0分)」这种分值
     stem = stem.replace(/[（(]\s*[\d.]+\s*分\s*[)）]\s*$/g, '').trim();
 
@@ -211,6 +218,14 @@
       const alt = im.getAttribute('alt') || '';
       const looksTex = alt.indexOf('\\(') >= 0 || alt.indexOf('\\[') >= 0 || alt.indexOf('\\begin{') >= 0 || /[\^_]\{?\d/.test(alt);
       if (looksTex) pushTex(alt);
+    });
+    // 数学作业的公式直接写在 <img class="ans-latex-moudle" data="%22%5Cint...%22">
+    // data 是 URL 编码、外面还包一层引号，解出来才是 LaTeX 源码
+    el.querySelectorAll('img.ans-latex-moudle').forEach((im) => {
+      let v = im.getAttribute('data') || '';
+      try { v = decodeURIComponent(v); } catch (e) { v = ''; }
+      v = v.replace(/^"+|"+$/g, '').replace(/\\\\/g, '\\').trim();
+      if (v) pushTex(v);
     });
 
     // 题内图片（题图 / 表格截图）；跳过对错图标与 1px 占位
@@ -254,6 +269,37 @@
     if (!correct && judge === 'right' && mine) {
       correct = mine;
       correctAssumed = true;
+    }
+
+    // 结构化读选项：<ul class="mark_letter"><li>A. <img class="ans-latex-moudle" ...></li>
+    // 纯公式选项在 innerText 里只剩「A.」，靠行扫描永远读不到，必须走 DOM
+    const ul = el.querySelector('ul.mark_letter, ul.qtDetail, ul.Zy_ulTop, ul.mark_item');
+    if (ul) {
+      const lis = Array.from(ul.querySelectorAll('li')).filter((n) => {
+        return norm(n.innerText).length || n.querySelector('img');
+      });
+      if (lis.length >= 2) {
+        const st = lis.map((n, i) => {
+          const t2 = norm(n.innerText).replace(/\s+/g, ' ').trim();
+          const im = n.querySelector('img.ans-latex-moudle');
+          let tex = '';
+          if (im) {
+            try { tex = decodeURIComponent(im.getAttribute('data') || ''); } catch (e) { tex = ''; }
+            tex = tex.replace(/^"+|"+$/g, '').replace(/\\\\/g, '\\').trim();
+            if (tex) pushTex(tex);
+          }
+          const m2 = t2.match(/^([A-H])\s*[.、．:：]?\s*([\s\S]*)$/);
+          let key = '';
+          let tx = '';
+          if (m2) { key = m2[1]; tx = m2[2].trim(); } else { tx = t2; }
+          if (!tx && tex) tx = tex;
+          return { key: key || String.fromCharCode(65 + i), text: tx || '（图）' };
+        });
+        if (st.filter((x) => x.text && x.text !== '（图）').length >= 2) {
+          options.length = 0;
+          st.forEach((x) => options.push(x));
+        }
+      }
     }
 
     return {
