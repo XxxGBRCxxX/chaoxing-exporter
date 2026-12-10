@@ -284,11 +284,19 @@ window.__CXZ_UI = (function () {
   }
 
   function toBall() {
+    mount();
     const wrap = root.querySelector('.wrap');
-    const r = wrap.getBoundingClientRect();
-    el.ball.style.left = Math.max(4, Math.min(window.innerWidth - 58, r.right - 54)) + 'px';
-    el.ball.style.top = Math.max(4, Math.min(window.innerHeight - 58, r.top)) + 'px';
-    wrap.style.display = 'none';
+    const r = wrap ? wrap.getBoundingClientRect() : { width: 0, height: 0, right: 0, top: 0 };
+    // 面板还没量到尺寸（刚挂载 / 已隐藏）时落到右下角默认位，别飞到 (0,0)
+    const left = r.width
+      ? Math.max(4, Math.min(window.innerWidth - 58, r.right - 54))
+      : window.innerWidth - 74;
+    const top = r.height
+      ? Math.max(4, Math.min(window.innerHeight - 58, r.top))
+      : Math.max(120, window.innerHeight - 150);
+    el.ball.style.left = Math.max(4, left) + 'px';
+    el.ball.style.top = Math.max(4, top) + 'px';
+    if (wrap) wrap.style.display = 'none';
     el.ball.classList.add('on');
   }
   function fromBall() {
@@ -448,5 +456,5 @@ window.__CXZ_UI = (function () {
   }
 
   return { mount, show, hide, toggle, fill, toast, status, busy, readOpts, setQueue, renderQueue, setQueueBtn,
-    switchPane, getData: () => data };
+    toBall, fromBall, switchPane, getData: () => data };
 })();

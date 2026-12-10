@@ -441,14 +441,21 @@
   /* 启动 */
   chrome.storage.local.get({ autoShow: true }, (c) => {
     const d = scan(true);
+    const hasPage = !!(d && d.total);
+    if (hasPage) {
+      UI().status('已识别 ' + d.total + ' 题，选好要导出的内容', 'ok', 0);
+    }
     getQueue().then((q) => {
       if (UI().renderQueue) UI().renderQueue(q);
       refreshQueueBtn();
+      // 不在作业/考试页面、但队列里攒着东西 —— 球照样挂着，点开就能导出压缩包
+      if (!hasPage && q.length) {
+        UI().status('本页没有题目，队列里攒了 ' + q.length + ' 项，可直接点「导出压缩包」', 'ok', 0);
+      }
+      if (c.autoShow !== false && (hasPage || q.length)) UI().toBall();
     });
-    if (c.autoShow && d && d.total) {
-      UI().show();
-      UI().status('已识别 ' + d.total + ' 题，选好要导出的内容', 'ok', 0);
-    }
+    // 默认悬浮球：这页有题目也先收成球，点一下才展开面板
+    if (c.autoShow !== false && hasPage) UI().toBall();
   });
 
   document.addEventListener('keydown', (e) => {
