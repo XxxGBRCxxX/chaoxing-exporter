@@ -179,6 +179,7 @@
       }
 
       const name0 = safeName(one.title) || '题目';
+      const enc = new TextEncoder();
 
       if (fmt === 'pdf') {
         const html = window.CXZ_MODEL.toHtml(model);
@@ -189,6 +190,14 @@
         download(new TextEncoder().encode(window.CXZ_MODEL.toMarkdown(model)),
           name0 + '-' + stamp() + '.md', 'text/markdown');
         UI().status('完成：' + one.total + ' 题 → .md', 'ok', 100);
+      } else if (fmt === 'tiku') {
+        const bank = window.CXZ_MODEL.toBankJson({
+          title: one.title, meta: one.meta, sections: one.sections, opts: baseOpts
+        });
+        if (!bank.questions.length) throw new Error('没认出可入库的题目（需要正确答案或我的答案）');
+        download(enc.encode(JSON.stringify(bank, null, 2)),
+          name0 + '-' + stamp() + '.json', 'application/json');
+        UI().status('完成：' + bank.questions.length + ' 题 → 题库 JSON', 'ok', 100);
       } else {
         const bytes = window.CXZ_DOCX.build(model, assets);
         download(bytes, name0 + '-' + stamp() + '.docx',
@@ -279,6 +288,9 @@
           used.add(nm);
           jobs.push({
             name: nm,
+            sections: one.sections,
+            meta: one.meta,
+            total: one.total,
             model: window.CXZ_MODEL.buildBlocks({
               title: one.title, meta: one.meta, sections: one.sections, opts: baseOpts
             })
@@ -287,6 +299,9 @@
       } else {
         jobs.push({
           name: base,
+          sections: merged.sections,
+          meta: merged.meta,
+          total: merged.total,
           model: window.CXZ_MODEL.buildBlocks({
             title: merged.title, meta: merged.meta, sections: merged.sections, opts: baseOpts
           })
@@ -308,7 +323,8 @@
       }));
 
       let assets = [];
-      if (imgList.length) {
+      // 题库 JSON 不嵌图，省掉一轮抓图
+      if (imgList.length && opts.fmt !== 'tiku') {
         UI().status('抓取题图 0/' + imgList.length + '…', '', 5);
         const ar = await askBackground({ type: 'CXZ_ASSET', items: imgList });
         const got = (ar && ar.files) || [];
@@ -328,6 +344,13 @@
       for (const job of jobs) {
         if (opts.fmt === 'docx') {
           files.push({ name: job.name + '.docx', data: window.CXZ_DOCX.build(job.model, assets) });
+        } else if (opts.fmt === 'tiku') {
+          const bank = window.CXZ_MODEL.toBankJson({
+            title: job.name, sections: job.sections, opts: baseOpts
+          });
+          if (bank.questions.length) {
+            files.push({ name: job.name + '.json', data: enc.encode(JSON.stringify(bank, null, 2)) });
+          }
         } else if (opts.fmt === 'md') {
           files.push({ name: job.name + '.md', data: enc.encode(window.CXZ_MODEL.toMarkdown(job.model)) });
         } else {

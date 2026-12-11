@@ -302,8 +302,33 @@
       }
     }
 
+    /* 填空 / 简答的答案只可能活在输入框里：input.value、textarea.value 不进 innerText，
+       已批阅的页面常常是「只读的输入框」或 contenteditable 富文本框。 */
+    const blanks = [];
+    el.querySelectorAll('input, textarea, [contenteditable="true"], [contenteditable=""]').forEach((n) => {
+      const tag = n.tagName;
+      if (tag === 'INPUT') {
+        const t = String(n.type || 'text').toLowerCase();
+        if (['checkbox', 'radio', 'hidden', 'button', 'submit', 'reset', 'file', 'range', 'color', 'image'].indexOf(t) >= 0) return;
+      }
+      let v = '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') v = n.value;
+      else v = n.innerText || n.textContent || '';
+      v = norm(String(v == null ? '' : v)).replace(/\s+/g, ' ').trim();
+      if (!v) return;
+      // 空框的占位提示不算答案
+      if (/^(请输入|请填写|填写答案|请作答|在此输入|点击输入|输入答案)/.test(v)) return;
+      if (v.length > 4000) v = v.slice(0, 4000);
+      if (blanks.indexOf(v) < 0) blanks.push(v);
+    });
+    if (blanks.length) {
+      // 页面文字里已经读到的答案不要重复记一遍
+      const extra = blanks.filter((v) => String(mine || '').indexOf(v) < 0 && String(correct || '').indexOf(v) < 0);
+      if (extra.length) mine = mine ? mine + '；' + extra.join('；') : extra.join('；');
+    }
+
     return {
-      no, type, stem, options, mine, correct, score, analysis, judge, correctAssumed,
+      no, type, stem, options, mine, correct, score, analysis, judge, correctAssumed, blanks,
       media: dedupeMedia(media),
       images: dedupeImages(images),
       latex: latex.slice(0, 12)

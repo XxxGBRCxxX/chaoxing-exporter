@@ -76,14 +76,33 @@
 
   /* ---------------- 导出 ---------------- */
 
+  const OPT_KEYS = ['correct', 'mine', 'mark', 'analysis', 'latex'];
+
   function readOpts() {
     return {
       correct: $('oCorrect').checked,
       mine: $('oMine').checked,
       mark: $('oMark').checked,
       analysis: $('oAnalysis').checked,
+      latex: $('oLatex') ? $('oLatex').checked : true,
       score: false
     };
+  }
+
+  /* 设置跟队列一起记住：换页面、关弹窗都还在 */
+  function saveOpts() {
+    try { chrome.storage.local.set({ cxzOpts: readOpts() }); } catch (e) { /* 隐私模式 */ }
+  }
+  async function loadOpts() {
+    try {
+      const r = await chrome.storage.local.get('cxzOpts');
+      const o = (r && r.cxzOpts) || null;
+      if (!o) return;
+      OPT_KEYS.forEach((k) => {
+        const el = $('o' + k.charAt(0).toUpperCase() + k.slice(1));
+        if (el && typeof o[k] === 'boolean') el.checked = o[k];
+      });
+    } catch (e) { /* 忽略 */ }
   }
 
   function safeName(s) {
@@ -124,6 +143,17 @@
     download(window.CXZ_DOCX.build(model), safeName(merged.title) + '.docx',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     $('title').textContent = '已下载 ' + safeName(merged.title) + '.docx（' + merged.total + ' 题）';
+  });
+
+  $('expJson').onclick = () => withBusy(async () => {
+    const { merged } = await buildModel();
+    const bank = window.CXZ_MODEL.toBankJson({
+      title: merged.title, sections: merged.sections, opts: readOpts()
+    });
+    if (!bank.questions.length) throw new Error('没认出可入库的题目（需要正确答案或我的答案）');
+    download(new TextEncoder().encode(JSON.stringify(bank, null, 2)),
+      safeName(merged.title) + '.json', 'application/json;charset=utf-8');
+    $('title').textContent = '已下载题库 JSON（' + bank.questions.length + ' 题），拖进刷题宝典即可';
   });
 
   $('expMd').onclick = () => withBusy(async () => {
@@ -201,6 +231,13 @@
   $('autoShow').onchange = function () {
     chrome.storage.local.set({ autoShow: !!this.checked });
   };
+
+  /* 导出设置的勾选一律记下来，下次打开还是这套 */
+  OPT_KEYS.forEach((k) => {
+    const el = $('o' + k.charAt(0).toUpperCase() + k.slice(1));
+    if (el) el.addEventListener('change', saveOpts);
+  });
+  loadOpts();
 
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === 'local' && ch[QKEY]) renderQueue();

@@ -58,15 +58,17 @@
     <button id="qClear">清空</button></h4>
   <div class="qlist" id="qList"><div class="empty">还没加入任何材料<br>在页面上点「加入队列」</div></div>
   <div id="title"></div>
-</div>
 
-<div class="sec">
-  <h4>导出标注</h4>
+  <h4 style="margin-top:11px">导出设置</h4>
   <div class="opts">
     <label><input type="checkbox" id="oCorrect" checked>正确答案（绿）</label>
     <label><input type="checkbox" id="oMine" checked>我的答案（蓝）</label>
     <label><input type="checkbox" id="oMark" checked>错题打 ✗</label>
     <label><input type="checkbox" id="oAnalysis">解析</label>
+    <label><input type="checkbox" id="oLatex" checked>LaTeX 源码</label>
+  </div>
+  <div style="font-size:10.5px;color:#a0a8b0;margin-top:6px;line-height:1.6">
+    设置跟队列一起走：换页面、加材料都保留。
   </div>
 </div>
 
@@ -77,6 +79,7 @@
   </div>
   <div class="row2">
     <button id="expMd">Markdown</button>
+    <button id="expJson" style="flex:1.2">题库 JSON</button>
     <button id="open">显示面板</button>
   </div>
 </div>
