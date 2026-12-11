@@ -327,6 +327,32 @@
       if (extra.length) mine = mine ? mine + '；' + extra.join('；') : extra.join('；');
     }
 
+    /* 文字兜底：批阅页有时不给 class，只在正文里写「正确答案：B」「我的答案：B」；
+       填空还常写成「我的答案：甲；乙」或每空一段。这一层只在前面的结构化读法失手时才动手。 */
+    const whole = norm(el.innerText).replace(/\s+/g, ' ');
+    if (!correct) {
+      const mc = whole.match(/(?:正确答案|参考答案)\s*[:：]\s*([^\n]{1,400}?)(?=\s*(?:我的答案|本题得分|答案解析|解析|$))/);
+      if (mc && mc[1].trim()) correct = mc[1].replace(/[；;]\s*$/, '').trim();
+    }
+    if (!mine) {
+      const mm = whole.match(/我的答案\s*[:：]\s*([^\n]{1,400}?)(?=\s*(?:正确答案|本题得分|答案解析|解析|评分|$))/);
+      if (mm && mm[1].trim()) mine = mm[1].replace(/[；;]\s*$/, '').trim();
+    }
+
+    /* 填空：把「甲；乙；丙」或「甲、乙、丙」拆成逐空，docx 那边按空渲染 */
+    if (/填空/.test(type || '') && !blanks.length) {
+      const src = String(correct || mine || '').trim();
+      if (src) {
+        const parts = src.split(/[；;]|\s*[、]\s*(?=[^、]{1,40}$)|\s{2,}/).map((s) => s.trim()).filter(Boolean);
+        if (parts.length > 1) parts.forEach((v) => blanks.push(v));
+      }
+    }
+    /* 只有一个空时也记下来，方便 docx 写「第1空 …」 */
+    if (/填空/.test(type || '') && !blanks.length) {
+      const one = String(correct || mine || '').trim();
+      if (one) blanks.push(one);
+    }
+
     return {
       no, type, stem, options, mine, correct, score, analysis, judge, correctAssumed, blanks,
       media: dedupeMedia(media),

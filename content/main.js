@@ -233,6 +233,8 @@
     const d = data || scan(true);
     if (!d || !d.total) { UI().toast('这个页面没识别到题目'); return; }
     const cur = snapshot(d);
+    // 每份材料把自己那套导出设置一起存进队列：逐项分开导出时各用各的
+    cur.settings = UI().readOpts ? UI().readOpts() : null;
     const q = await getQueue();
     const i = q.findIndex((x) => x.href === cur.href);
     if (i >= 0) q[i] = cur; else q.push(cur);
@@ -292,7 +294,8 @@
             meta: one.meta,
             total: one.total,
             model: window.CXZ_MODEL.buildBlocks({
-              title: one.title, meta: one.meta, sections: one.sections, opts: baseOpts
+              title: one.title, meta: one.meta, sections: one.sections,
+              opts: Object.assign({}, baseOpts, it.settings || {})
             })
           });
         });
@@ -438,7 +441,7 @@
   window.addEventListener('__cxz_queue_add', queueAdd);
   window.addEventListener('__cxz_queue_op', (e) => queueOp(e.detail || {}));
   window.addEventListener('__cxz_queue_toggle', queueToggle);
-  window.addEventListener('__cxz_export_one', (e) => exportOne((e.detail || {}).fmt || 'docx'));
+  window.addEventListener('__cxz_export_one', (e) => exportOne((e.detail || {}).fmt));
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg || !msg.type) return;
