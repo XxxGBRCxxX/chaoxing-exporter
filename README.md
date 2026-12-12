@@ -52,22 +52,6 @@
 
 </details>
 
-## 批量导入与索引页（v1.12.0）
-
-**批量导入**：在「课程目录」页点弹窗里的「抓本页链接」，一次抓出整章/整门课的作业、测验、章节自测链接；
-也可以直接把链接粘进框里（每行一个）。后台逐个开标签 → 抓快照 → 入队 → 关标签，**一次只开一个**（同时开多个既抢带宽也更容易触发风控）。
-失败会写清原因（多半是「页面没就绪：要登录」），不会静默跳过。
-
-**索引页**：导出压缩包里自动多一个 `index.html` —— 按「材料 → 分节 → 题号」排好，点任意一行展开原题、选项与答案。
-弹窗里也有「索引页」按钮，可单独导出。索引与正文同源（都用 `buildBlocks` 的同一份 model），不会出现「索引有、正文没有」。
-
-| 项 | 说明 |
-|---|---|
-| 抓链接识别的路径 | `/work/doHomeWorkNew`、`/work/selectWorkQuestionYiPiYue`、`/exam/test/`、`/mooc-ans/work/` |
-| 抓不到时 | 明确提示「这一页没找到…请到课程目录页再抓」，不猜、不拼凑 |
-| 题型 | 只认单选题/多选题/判断题/填空题/简答题/名词解释/论述题/计算题/匹配题/听力题/完形填空，认不出显示「题目」 |
-| 离线自测 | `node tools/test-indexpage.mjs`（15 条） |
-
 ## 技术栈
 
 `JavaScript` `Chrome MV3`
@@ -77,16 +61,16 @@
 本仓库自带可运行成品：
 
 ```
-https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.6.0.zip
+https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.12.0.zip
 ```
 
-[点此直接下载](https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.6.0.zip)（49,850 字节 / 0.0 MB）—— 也可以到仓库 dist/ 目录自己取。
+[点此直接下载](https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.12.0.zip)（51,953 字节 / 0.0 MB）—— 也可以到仓库 dist/ 目录自己取。
 
 ```
-SHA256  dfd6f673fcc076babad7e2bdc464f3bb263ec05b00aac04959f5e6f363073d7f
+SHA256  9e2df4b5c6cc09ae05580367e3f6427229e858c14cc9001e72b5dd388cccad45
 ```
 
-更新于 2026-12-11（文件在仓库里最后一次变化的时间）。
+更新于 2026-12-12（文件在仓库里最后一次变化的时间）。
 
 打不开 GitHub 时把下载地址套一层镜像：`https://gh-proxy.com/` + 原地址（服务器直出）。
 
