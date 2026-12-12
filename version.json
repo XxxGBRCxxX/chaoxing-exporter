@@ -1,0 +1,9 @@
+{
+  "name": "chaoxing-exporter",
+  "version": "1.6.0",
+  "label": "v1.6.0",
+  "dist": {
+    "file": "dist/chaoxing-exporter-1.6.0.zip",
+    "bytes": 49850
+  }
+}
