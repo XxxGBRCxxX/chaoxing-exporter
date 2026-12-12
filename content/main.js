@@ -229,6 +229,30 @@
     };
   }
 
+
+  /* 从「课程目录」这类页面上一把抓出所有作业/测验/章节自测的链接
+   * 只认真实存在的 href 形态，不猜；抓不到就回空数组，让用户自己贴链接 */
+  function collectQuestionLinks() {
+    const PAT = [
+      /\/work\/doHomeWorkNew/i,
+      /\/work\/selectWorkQuestionYiPiYue/i,
+      /\/exam\/test\//i,
+      /\/mooc-ans\/work\//i
+    ];
+    const seen = new Map();
+    document.querySelectorAll('a[href]').forEach((a) => {
+      let u;
+      try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { return; }
+      if (!PAT.some((re) => re.test(u.pathname))) return;
+      u.hash = '';
+      const key = u.href;
+      if (!seen.has(key)) {
+        seen.set(key, { url: key, title: (a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) });
+      }
+    });
+    return Array.from(seen.values());
+  }
+
   async function queueAdd() {
     const d = data || scan(true);
     if (!d || !d.total) { UI().toast('这个页面没识别到题目'); return; }
@@ -404,6 +428,14 @@
         }
       }
 
+      /* 索引页：压缩包里多一个「先扫一眼」的入口，内容与正文同源（都来自 jobs 的 model） */
+      try {
+        files.push({
+          name: 'index.html',
+          data: enc.encode(window.CXZ_INDEX.build(jobs.map((j) => ({ name: j.name, model: j.model }))))
+        });
+      } catch (e) { /* 索引页失败不影响主文档 */ }
+
       UI().status('打包…', '', 92);
       const zipBytes = window.CXZ_ZIP.make(files);
       const zipName = base + '-' + stamp() + '.zip';
@@ -455,6 +487,16 @@
     if (msg.type === 'CXZ_RESCAN') {
       const d = scan(false);
       reply({ ok: true, total: d ? d.total : 0, title: d ? d.title : '' });
+      return;
+    }
+    if (msg.type === 'CXZ_COLLECT_LINKS') {
+      reply({ ok: true, urls: collectQuestionLinks() });
+      return;
+    }
+    if (msg.type === 'CXZ_SNAPSHOT') {
+      const d2 = data || scan(true);
+      if (!d2 || !d2.total) { reply({ ok: false, error: '这一页没识别到题目' }); return; }
+      reply({ ok: true, doc: snapshot(d2) });
       return;
     }
     if (msg.type === 'CXZ_STAT') {

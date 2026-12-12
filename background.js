@@ -88,8 +88,116 @@ async function pool(items, origin, onTick) {
   return out;
 }
 
+
+/* ---------------- 批量导入：一串链接 → 逐个开后台标签、抓快照、入队 ---------------- */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function waitComplete(tabId, timeout) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const t = setTimeout(() => {
+      if (done) return;
+      done = true;
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      reject(new Error('页面加载超时'));
+    }, timeout || 25000);
+    const onUpd = (id, info) => {
+      if (id !== tabId || info.status !== 'complete' || done) return;
+      done = true;
+      clearTimeout(t);
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      resolve();
+    };
+    chrome.tabs.onUpdated.addListener(onUpd);
+    chrome.tabs.get(tabId, (tab) => {
+      if (!chrome.runtime.lastError && tab && tab.status === 'complete' && !done) {
+        done = true;
+        clearTimeout(t);
+        chrome.tabs.onUpdated.removeListener(onUpd);
+        resolve();
+      }
+    });
+  });
+}
+
+function sendTo(tabId, msg) {
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tabId, msg, (r) => {
+      resolve(chrome.runtime.lastError ? null : r);
+    });
+  });
+}
+
+function getQueue() {
+  return new Promise((res) => {
+    chrome.storage.local.get({ cxzQueue: [] }, (c) => res(Array.isArray(c.cxzQueue) ? c.cxzQueue : []));
+  });
+}
+function setQueue(q) {
+  return new Promise((res) => chrome.storage.local.set({ cxzQueue: q }, res));
+}
+function setBatch(p) {
+  return new Promise((res) => chrome.storage.local.set({ cxzBatch: p }, res));
+}
+
+/* 一次只开一个标签：多个 chaoxing 页面同时加载会互相抢带宽，也更容易触发风控 */
+async function startBatch(urls) {
+  const list = (urls || []).map((u) => String(u).trim()).filter((u) => /^https?:\/\//i.test(u));
+  const uniq = Array.from(new Set(list));
+  const state = { running: true, total: uniq.length, done: 0, ok: 0, failed: [], startedAt: Date.now() };
+  await setBatch(state);
+  if (!uniq.length) {
+    await setBatch({ running: false, total: 0, done: 0, ok: 0, failed: [], error: '没有可用的链接' });
+    return { ok: false, error: '没有可用的链接' };
+  }
+
+  const queue = await getQueue();
+  for (let i = 0; i < uniq.length; i++) {
+    const url = uniq[i];
+    state.current = url;
+    await setBatch(state);
+    let tabId = null;
+    try {
+      const tab = await chrome.tabs.create({ url, active: false });
+      tabId = tab.id;
+      await waitComplete(tabId, 25000);
+      let doc = null;
+      for (let k = 0; k < 15 && !doc; k++) {
+        const r = await sendTo(tabId, { type: 'CXZ_SNAPSHOT' });
+        if (r && r.ok && r.doc) doc = r.doc;
+        else await sleep(700);
+      }
+      if (!doc) throw new Error('页面没就绪（多半要登录，或这页没有题目）');
+      const at = queue.findIndex((x) => x.href === doc.href);
+      if (at >= 0) queue[at] = doc; else queue.push(doc);
+      await setQueue(queue);
+      state.ok++;
+    } catch (e) {
+      state.failed.push({ url, error: e.message });
+    } finally {
+      if (tabId != null) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
+    }
+    state.done++;
+    await setBatch(state);
+  }
+
+  state.running = false;
+  state.current = '';
+  state.finishedAt = Date.now();
+  await setBatch(state);
+  try { chrome.action.setBadgeText({ text: '' }); } catch (e) {}
+  return { ok: true, total: uniq.length, okCount: state.ok, failed: state.failed };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return;
+
+  // 批量导入：popup 把一串链接丢过来，后台逐个开标签抓快照
+  if (msg.type === 'CXZ_BATCH') {
+    startBatch(msg.urls || []).then((r) => reply(r)).catch((e) => reply({ ok: false, error: e.message }));
+    return true;
+  }
 
   // 打印 / 另存为 PDF：存好 HTML，再开扩展自己的打印页
   if (msg.type === 'CXZ_PRINT') {

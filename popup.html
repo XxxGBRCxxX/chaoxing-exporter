@@ -72,12 +72,24 @@
   </div>
 </div>
 
+<div class="sec">
+  <h4>批量导入<span class="cnt" id="bCnt">0</span><span class="sp"></span>
+    <button id="batchGrab">抓本页链接</button></h4>
+  <textarea id="batchUrls" rows="3" placeholder="每行一个链接。在「课程目录」页点「抓本页链接」可一次抓出整章/整门课的作业与测验。"
+    style="width:100%;font:11.5px/1.5 ui-monospace,Consolas,monospace;border:1px solid #e6eaee;border-radius:7px;padding:6px 8px;resize:vertical;color:#41506b"></textarea>
+  <div class="row2" style="margin-top:6px">
+    <button class="pri" id="batchGo" style="flex:1">导入这些链接</button>
+  </div>
+  <div id="batchMsg" style="font-size:10.5px;color:#8c959f;margin-top:5px;line-height:1.6"></div>
+</div>
+
 <div class="main">
   <div class="row2">
     <button class="pri" id="expDocx" style="flex:2">导出 Word</button>
     <button id="expPdf" style="flex:1">PDF</button>
   </div>
   <div class="row2">
+    <button id="expIndex">索引页</button>
     <button id="expMd">Markdown</button>
     <button id="expJson" style="flex:1.2">题库 JSON</button>
     <button id="open">显示面板</button>
@@ -97,6 +109,7 @@
 <script src="lib/zip.js"></script>
 <script src="lib/docx.js"></script>
 <script src="lib/model.js"></script>
+<script src="lib/indexpage.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

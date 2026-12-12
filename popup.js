@@ -62,6 +62,7 @@
         cur.splice(Number(b.dataset.del), 1);
         await setQueue(cur);
         renderQueue();
+    chrome.storage.local.get({ cxzBatch: null }, (c) => renderBatch(c.cxzBatch));
       };
     });
 
@@ -156,6 +157,13 @@
     $('title').textContent = '已下载题库 JSON（' + bank.questions.length + ' 题），拖进刷题宝典即可';
   });
 
+  $('expIndex').onclick = () => withBusy(async () => {
+    const { model, merged } = await buildModel();
+    const html = window.CXZ_INDEX.build([{ name: merged.title, model }]);
+    download(new TextEncoder().encode(html), safeName(merged.title) + '-索引.html', 'text/html;charset=utf-8');
+    $('title').textContent = '已下载索引页（' + merged.total + ' 题，点行展开原题）';
+  });
+
   $('expMd').onclick = () => withBusy(async () => {
     const { model, merged } = await buildModel();
     download(new TextEncoder().encode(window.CXZ_MODEL.toMarkdown(model)),
@@ -171,6 +179,68 @@
       window.close();
     });
   });
+
+  /* ---------------- 批量导入 ---------------- */
+
+  const urlsFromBox = () => $('batchUrls').value
+    .split(/[\r\n]+/).map((x) => x.trim()).filter(Boolean);
+
+  function renderBatch(b) {
+    const cnt = $('bCnt');
+    if (!b) { cnt.textContent = '0'; return; }
+    const left = (b.total || 0) - (b.done || 0);
+    cnt.textContent = String(b.total || 0);
+    if (b.running) {
+      $('batchMsg').textContent = `进行中：${b.done}/${b.total}，成功 ${b.ok}，失败 ${b.failed ? b.failed.length : 0}` +
+        (b.current ? '（正在打开 ' + b.current.slice(0, 40) + '…）' : '');
+    } else if (b.total) {
+      $('batchMsg').textContent = `已结束：成功 ${b.ok}，失败 ${(b.failed || []).length}` +
+        ((b.failed || []).length ? '；' + b.failed.map((f) => f.error).slice(0, 2).join('；') : '');
+      if (!left) renderQueue();
+    }
+  }
+
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'local' && ch.cxzBatch) renderBatch(ch.cxzBatch.newValue);
+    if (area === 'local' && ch[QKEY]) renderQueue();
+  });
+
+  $('batchGrab').onclick = async () => {
+    try {
+      const r = await toTab({ type: 'CXZ_COLLECT_LINKS' });
+      const list = (r && r.urls) || [];
+      if (!list.length) {
+        $('batchMsg').textContent = '这一页没找到作业/测验链接：请到「课程目录」页再抓，或直接把链接粘进框里。';
+        return;
+      }
+      $('batchUrls').value = list.map((x) => x.url).join('\n');
+      $('batchMsg').textContent = `抓到 ${list.length} 条链接（已填进框里，可删掉不要的再导入）`;
+    } catch (e) {
+      $('batchMsg').textContent = '抓不到：' + e.message;
+    }
+  };
+
+  $('batchGo').onclick = async () => {
+    const urls = urlsFromBox();
+    if (!urls.length) { $('batchMsg').textContent = '框里还没有链接。'; return; }
+    if (!/^https?:\/\//i.test(urls[0])) {
+      $('batchMsg').textContent = '第一条不是 http(s) 链接，请检查。';
+      return;
+    }
+    $('batchGo').disabled = true;
+    $('batchMsg').textContent = '开始导入 ' + urls.length + ' 条…（标签会在后台逐个打开再关掉，别的最小化窗口）';
+    chrome.runtime.sendMessage({ type: 'CXZ_BATCH', urls }, (r) => {
+      $('batchGo').disabled = false;
+      if (chrome.runtime.lastError) { $('batchMsg').textContent = '失败：' + chrome.runtime.lastError.message; return; }
+      if (r && r.ok) {
+        $('batchMsg').textContent = `完成：成功 ${r.okCount}/${r.total}` +
+          (r.failed && r.failed.length ? '，失败 ' + r.failed.length + ' 条（见下方）' : '');
+        renderQueue();
+      } else {
+        $('batchMsg').textContent = '失败：' + ((r && r.error) || '未知');
+      }
+    });
+  };
 
   /* ---------------- 当前页 ---------------- */
 
