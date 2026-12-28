@@ -64,20 +64,18 @@
 本仓库自带可运行成品：
 
 ```
-https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.8.1.zip
+https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.8.2.zip
 ```
 
-[点此直接下载](https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.8.1.zip)（194,358 字节 / 0.2 MB）—— 也可以到仓库 dist/ 目录自己取。
+[点此直接下载](https://github.com/XxxGBRCxxX/chaoxing-exporter/raw/main/dist/chaoxing-exporter-1.8.2.zip)（196,317 字节 / 0.2 MB）—— 也可以到仓库 dist/ 目录自己取。
 
 ```
-SHA256  18dc5015a2cb6c1b2b5791a670cee6e6e71e79746bd7379c5e15fb4a4f6fbb9a
+SHA256  1537a9201362cab586002660712f16b59c1606d91dc196073d16461a332609a6
 ```
 
-更新于 2026-12-28（文件在仓库里最后一次变化的时间）。
+更新于 2026-12-29（文件在仓库里最后一次变化的时间）。
 
 打不开 GitHub 时把下载地址套一层镜像：`https://gh-proxy.com/` + 原地址（服务器直出）。
-
-解压得到扩展目录，Chrome / Edge 打开 chrome://extensions 开「开发者模式」→「加载已解压的扩展程序」选这个目录。
 
 ## 快速开始
 
@@ -97,7 +95,7 @@ SHA256  18dc5015a2cb6c1b2b5791a670cee6e6e71e79746bd7379c5e15fb4a4f6fbb9a
 
 ## 现状与已知不足
 
-v1.8.1
+v1.8.2
 
 ## 交流
 

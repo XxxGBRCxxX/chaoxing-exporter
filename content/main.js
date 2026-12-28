@@ -114,6 +114,13 @@
     }
   }
 
+  /** 一个块里所有要抓的图：题干图 + 每个选项里的图（纯图题目/纯图选项都得抓） */
+  function blockImages(b) {
+    const out = (b.images || []).slice();
+    (b.optionList || []).forEach((o) => (o.images || []).forEach((im) => out.push(im)));
+    return out;
+  }
+
   /** 当前页解析结果的快照：只留导出要用的字段 */
   /** 底部那颗「加入/移除队列」：在就移除，不在就加入 */
   async function queueToggle() {
@@ -163,7 +170,7 @@
       /* 题图 */
       const imgList = [];
       const seen = new Set();
-      (model.blocks || []).forEach((b) => (b.images || []).forEach((im) => {
+      (model.blocks || []).forEach((b) => blockImages(b).forEach((im) => {
         if (!im.url || seen.has(im.url)) return;
         seen.add(im.url);
         imgList.push({ url: im.url, w: im.w, h: im.h });
@@ -223,7 +230,9 @@
         questions: (s.questions || []).map((q) => ({
           no: q.no, type: q.type, stem: q.stem, options: q.options,
           mine: q.mine, correct: q.correct, analysis: q.analysis,
-          score: q.score, judge: q.judge, media: q.media || []
+          score: q.score, judge: q.judge, media: q.media || [],
+          images: q.images || [], latex: q.latex || [], blanks: q.blanks || [],
+          correctAssumed: !!q.correctAssumed
         }))
       }))
     };
@@ -318,7 +327,7 @@
       const imgList = [];
       const imgSeen = new Set();
       jobs.forEach((j) => (j.model.blocks || []).forEach((b) => {
-        (b.images || []).forEach((im) => {
+        blockImages(b).forEach((im) => {
           if (!im.url || imgSeen.has(im.url)) return;
           imgSeen.add(im.url);
           imgList.push({ url: im.url, w: im.w, h: im.h });

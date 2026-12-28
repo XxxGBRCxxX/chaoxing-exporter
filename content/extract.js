@@ -38,6 +38,64 @@
     return String(s == null ? '' : s).replace(/\u00a0/g, ' ').trim();
   }
 
+  /* ---- 选项 / 题图收集 ----
+   * 图片选项的 innerText 只剩「A.」，图片本身必须从 DOM 里单独读出来，
+   * 否则要么被当成题干，要么只剩「（图）」两个字。 */
+  const OPT_OWNER_SEL = 'li,.answerBg,.answer_p,.answerLi,.option,.optionLi,.option-item,.optionItem,.check_answer,label,dd';
+
+  function imageOf(im) {
+    const cls = String(im.className || '');
+    if (/marking_|answerIcon|icon_/i.test(cls)) return null;
+    if (/ans-latex-moudle|ans-edrawmath-moudle/.test(cls)) return null;
+    const src = im.currentSrc || im.src || im.getAttribute('data-src') || '';
+    if (!src || !/^https?:/i.test(src)) return null;
+    const w = im.naturalWidth || Number(im.getAttribute('width')) || 0;
+    const h = im.naturalHeight || Number(im.getAttribute('height')) || 0;
+    if (w && w <= 2) return null;
+    return { url: src, w: w, h: h, alt: norm(im.alt || '') };
+  }
+
+  function imagesIn(node) {
+    const out = [];
+    if (!node) return out;
+    node.querySelectorAll('img').forEach((im) => {
+      const it = imageOf(im);
+      if (it) out.push(it);
+    });
+    return out;
+  }
+
+  /** 「A. 正文」/「A 正文」/「A」 → {key, text}；不吃掉以字母开头的正文（Apple） */
+  function optionKeyOf(node, index) {
+    const t = norm(richText(node)).replace(/\s+/g, ' ');
+    const m = t.match(/^([A-H])(?:\s*[.、．:：)）]\s*|\s+|$)([\s\S]*)$/);
+    if (m) return { key: m[1], text: m[2].trim() };
+    return { key: '', text: t };
+  }
+
+  /** DOM 结构化读选项：纯图 / 纯公式选项的正文不在 innerText 里，只能按 li 读 */
+  function readOptionList(el, pushTex) {
+    const ul = el.querySelector('ul.mark_letter, ul.qtDetail, ul.Zy_ulTop, ul.mark_item');
+    if (!ul) return null;
+    const lis = Array.from(ul.querySelectorAll('li')).filter((n) => norm(n.innerText).length || n.querySelector('img'));
+    if (lis.length < 2) return null;
+    const out = lis.map((n, i) => {
+      const o = optionKeyOf(n, i);
+      const imgs = imagesIn(n);
+      let tex = '';
+      const im = n.querySelector('img.ans-latex-moudle');
+      if (im) {
+        tex = decodeTex(im);
+        if (tex && pushTex) pushTex(tex);
+      }
+      let text = o.text;
+      if (!text && tex) text = tex;
+      return { key: o.key || String.fromCharCode(65 + i), text: text, tex: tex, images: imgs };
+    });
+    if (out.filter((x) => x.text || x.tex || (x.images && x.images.length)).length < 2) return null;
+    return out;
+  }
+
   /* ---- 富文本：把公式图片还原成 $tex$ ----
    * 数学作业的公式是 <img class="ans-latex-moudle" data="%22%5Cfrac...%22">，
    * innerText 里什么都没有，题干 / 解析会变成「由曲线与围成的图形…」这种缺字的句子。
@@ -157,6 +215,7 @@
     let correct = '';
     let score = '';
     let analysis = '';
+    let inOptions = false;
 
     for (let i = 0; i < lines.length; i++) {
       const L = lines[i];
@@ -206,13 +265,15 @@
       const om = L.match(OPT_LINE) || L.match(OPT_LINE2);
       if (om && om[2] && om[2].length > 0) {
         const txt = norm(om[2]);
-        options.push({ key: om[1], text: txt || '（图）' });
+        inOptions = true;
+        options.push({ key: om[1], text: txt || '' });
         continue;
       }
 
-      // 键名独占一行：吃下一行当正文
+      // 键名独占一行：吃下一行当正文；下一行还是键名 / 答案 → 纯图选项，正文留给 DOM 结构化读
       const bk = L.match(BARE_KEY);
       if (bk) {
+        inOptions = true;
         const next = lines[i + 1];
         const isCtl = next && (BARE_KEY.test(next) || MINE_RE.test(next) || CORRECT_RE.test(next) ||
           /^(答案解析|解析)\s*[:：]/.test(next) || SKIP_LINE.test(next));
@@ -221,13 +282,15 @@
           i++;
           continue;
         }
+        options.push({ key: bk[1], text: '' });
+        continue;
       }
 
       // 题号行：`1.` / `1、` / `(2)` 单独一行，丢掉
       if (/^[(（]?\d{1,3}[)）.．、]?$/.test(L)) continue;
 
-      // 题干开头的 `1.(单选题)` 去掉标记后留文字
-      if (!options.length) {
+      // 题干开头的 `1.(单选题)` 去掉标记后留文字；进入选项区后不再往题干里塞
+      if (!inOptions && !options.length) {
         const cleaned = L.replace(/^[(（]?\d{1,3}[)）.．、]?\s*/, '')
           .replace(/[（(【\[]\s*[^（()）【】\[\]\n]{0,12}题[^（()）【】\[\]\n]{0,8}\s*[)）】\]]/g, '')
           .trim();
@@ -246,6 +309,25 @@
     // 去掉题干尾部的「(20.0分)」这种分值
     stem = stem.replace(/[（(]\s*[\d.]+\s*分\s*[)）]\s*$/g, '').trim();
 
+    // LaTeX 源：超星的公式有时同时留了公式源码（MathML annotation / .tex / data-latex）
+    const latex = [];
+    const pushTex = (s) => {
+      const v = String(s || '').replace(/^\s*\$+|\$+\s*$/g, '').trim();
+      if (v && v.length < 400 && !latex.includes(v)) latex.push(v);
+    };
+
+    // 结构化读选项：<ul class="mark_letter"><li>A. <img ...></li>
+    // 纯图 / 纯公式选项在 innerText 里只剩「A.」，靠行扫描读不到正文，必须走 DOM
+    const structured = readOptionList(el, pushTex);
+    if (structured) {
+      options.length = 0;
+      structured.forEach((x) => options.push(x));
+    }
+    const optImgUrls = new Set();
+    options.forEach((o) => {
+      (o.images || []).forEach((im) => optImgUrls.add(im.url));
+    });
+
     // 媒体
     const media = [];
     el.querySelectorAll('iframe[filename], iframe[data]').forEach((f) => {
@@ -259,12 +341,6 @@
         media.push({ kind: m.tagName === 'VIDEO' ? 'video' : 'audio', name: '', objectid: '', url: src });
       }
     });
-    // LaTeX 源：超星的公式有时同时留了公式源码（MathML annotation / .tex / data-latex）
-    const latex = [];
-    const pushTex = (s) => {
-      const v = String(s || '').replace(/^\s*\$+|\$+\s*$/g, '').trim();
-      if (v && v.length < 400 && !latex.includes(v)) latex.push(v);
-    };
     el.querySelectorAll('annotation[encoding*="tex"], annotation[encoding*="TeX"]').forEach((a) => pushTex(a.textContent));
     el.querySelectorAll('.tex, [data-latex]').forEach((a) => pushTex(a.getAttribute('data-latex') || a.textContent));
     el.querySelectorAll('img[alt]').forEach((im) => {
@@ -284,16 +360,24 @@
     // 题内图片（题图 / 表格截图）；跳过对错图标与 1px 占位
     const images = [];
     el.querySelectorAll('img').forEach((im) => {
-      const cls = String(im.className || '') + ' ' + String(im.getAttribute('class') || '');
-      if (/marking_|answerIcon|icon_/i.test(cls)) return;
-      if (/ans-latex-moudle|ans-edrawmath-moudle/.test(cls)) return;
-      const src = im.currentSrc || im.src || im.getAttribute('data-src') || '';
-      if (!src || !/^https?:/i.test(src)) return;
-      const w = im.naturalWidth || Number(im.getAttribute('width')) || 0;
-      const h = im.naturalHeight || Number(im.getAttribute('height')) || 0;
-      // 只丢 1~2px 的占位符；公式图常常只有几十像素宽，不能按大小筛
-      if (w && w <= 2) return;
-      images.push({ url: src, w, h, alt: norm(im.alt || '') });
+      const it = imageOf(im);
+      if (!it) return;
+      // 结构化选项里的图已经挂到选项上，不再重复当题图
+      if (optImgUrls.has(it.url)) return;
+      // 行扫描出的选项（没有 ul）：按最近的选项节点认领图片
+      if (!structured && im.closest) {
+        const owner = im.closest(OPT_OWNER_SEL);
+        if (owner && owner !== el && el.contains(owner)) {
+          const o = optionKeyOf(owner, 0);
+          const hit = o.key ? options.find((x) => x.key === o.key) : null;
+          if (hit) {
+            if (!hit.images) hit.images = [];
+            hit.images.push(it);
+            return;
+          }
+        }
+      }
+      images.push(it);
     });
 
     if (!media.length) {
@@ -323,36 +407,6 @@
     if (!correct && judge === 'right' && mine) {
       correct = mine;
       correctAssumed = true;
-    }
-
-    // 结构化读选项：<ul class="mark_letter"><li>A. <img class="ans-latex-moudle" ...></li>
-    // 纯公式选项在 innerText 里只剩「A.」，靠行扫描永远读不到，必须走 DOM
-    const ul = el.querySelector('ul.mark_letter, ul.qtDetail, ul.Zy_ulTop, ul.mark_item');
-    if (ul) {
-      const lis = Array.from(ul.querySelectorAll('li')).filter((n) => {
-        return norm(n.innerText).length || n.querySelector('img');
-      });
-      if (lis.length >= 2) {
-        const st = lis.map((n, i) => {
-          const t2 = norm(richText(n)).replace(/\s+/g, ' ').trim();
-          const im = n.querySelector('img.ans-latex-moudle');
-          let tex = '';
-          if (im) {
-            tex = decodeTex(im);
-            if (tex) pushTex(tex);
-          }
-          const m2 = t2.match(/^([A-H])\s*[.、．:：]?\s*([\s\S]*)$/);
-          let key = '';
-          let tx = '';
-          if (m2) { key = m2[1]; tx = m2[2].trim(); } else { tx = t2; }
-          if (!tx && tex) tx = tex;
-          return { key: key || String.fromCharCode(65 + i), text: tx || '（图）' };
-        });
-        if (st.filter((x) => x.text && x.text !== '（图）').length >= 2) {
-          options.length = 0;
-          st.forEach((x) => options.push(x));
-        }
-      }
     }
 
     /* 填空 / 简答的答案只可能活在输入框里：input.value、textarea.value 不进 innerText，
@@ -405,6 +459,9 @@
       const one = String(correct || mine || '').trim();
       if (one) blanks.push(one);
     }
+
+    // 同一个选项里重复出现同一张图时只留一张
+    options.forEach((o) => { if (o.images && o.images.length) o.images = dedupeImages(o.images); });
 
     return {
       no, type, stem, options, mine, correct, score, analysis, judge, correctAssumed, blanks,

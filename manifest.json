@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "超星题目导出器",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "把超星考试 / 作业 / 课堂自测的题目导出成 Word、PDF、Markdown 或题库 JSON，可一键下载课程资料文件",
   "minimum_chrome_version": "111",
   "permissions": [
