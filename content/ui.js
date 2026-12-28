@@ -61,7 +61,7 @@ window.__CXZ_UI = (function () {
     'padding:0 5px;border:2px solid #fff}',
     '.ball .bg.on{display:grid}',
     '.nav{display:flex;gap:2px;padding:6px 8px 0;background:#fbfcfd;border-bottom:1px solid #eef1f4}',
-    '.nav button{flex:1;padding:6px 4px;border:0;background:transparent;font:inherit;font-size:11.5px;',
+    '.nav button{flex:1;padding:6px 2px;border:0;background:transparent;font:inherit;font-size:10.5px;',
     'color:#6e7781;cursor:pointer;border-radius:6px 6px 0 0}',
     '.nav button.on{color:#0f766e;font-weight:650;background:#f0fdfa}',
     '.nav button .n{display:inline-block;min-width:15px;margin-left:4px;padding:0 4px;border-radius:99px;',
@@ -83,7 +83,32 @@ window.__CXZ_UI = (function () {
     '.seg button.on{border-color:#0f766e;background:#f0fdfa;color:#0f766e;font-weight:650}',
     '.toast{position:absolute;left:50%;bottom:64px;transform:translate(-50%,8px);background:#24292f;color:#fff;',
     'font-size:11.5px;padding:7px 13px;border-radius:8px;opacity:0;pointer-events:none;transition:.2s;white-space:nowrap}',
-    '.toast.on{opacity:1;transform:translate(-50%,0)}'
+    '.toast.on{opacity:1;transform:translate(-50%,0)}',
+    '.frow{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid #e6eaee;',
+    'border-radius:7px;margin-bottom:5px;font-size:11.5px;background:#fff}',
+    '.frow input{width:auto;margin:0;flex:0 0 auto}',
+    '.frow .fn{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#24292f}',
+    '.frow .ftg{font-size:10px;color:#8c959f;white-space:nowrap}',
+    '.frow .fs{font-size:10.5px;color:#8c959f;white-space:nowrap}',
+    '.frow .fs.run{color:#0f766e}',
+    '.frow .fs.ok{color:#137333}',
+    '.frow .fs.direct{color:#0d9488}',
+    '.frow .fs.err{color:#cf222e;cursor:pointer;text-decoration:underline}',
+    '.fsearch{display:flex;gap:6px}',
+    '.fsearch input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid #d8dee4;border-radius:7px;',
+    'font:inherit;font-size:11.5px;outline:none;color:#24292f;background:#fff}',
+    '.fsearch button{height:28px;padding:0 8px;border:1px solid #d8dee4;border-radius:7px;background:#fff;',
+    'font:inherit;font-size:11.5px;cursor:pointer;color:#41506b;white-space:nowrap}',
+    '.fact{display:flex;gap:6px}',
+    '.fact button{flex:1;padding:7px 4px;border:1px solid #d8dee4;border-radius:7px;background:#fff;',
+    'font:inherit;font-size:11.5px;cursor:pointer;color:#41506b}',
+    '.fact button.pri{background:#0f766e;border-color:#0f766e;color:#fff}',
+    '.fact button:disabled{opacity:.5;cursor:not-allowed}',
+    '.fmsg{font-size:10.5px;color:#8c959f;line-height:1.6}',
+    '.fs{font-size:10px;color:#8c959f;white-space:nowrap}',
+    '.fs.ok{color:#137333}',
+    '.fs.err{color:#cf222e}',
+    '.fempty{padding:20px 8px;text-align:center;font-size:11.5px;color:#8c959f;line-height:1.7}'
   ].join('');
 
   const HTML = [
@@ -92,8 +117,9 @@ window.__CXZ_UI = (function () {
     '    <button data-act="min">–</button><button data-act="close">×</button></div>',
     '  <div class="sum" data-ref="sum">还没扫描</div>',
     '  <div class="nav" data-ref="nav">',
-    '    <button data-nav="one" class="on">本次材料</button>',
+    '    <button data-nav="one" class="on">材料</button>',
     '    <button data-nav="queue">队列与设置<span class="n" data-ref="qN">0</span></button>',
+    '    <button data-nav="files">课程文件<span class="n" data-ref="fN">0</span></button>',
     '  </div>',
     '  <div class="body" data-ref="body" data-pane="one">',
     '    <div class="grp"><h4>本次材料</h4>',
@@ -135,6 +161,19 @@ window.__CXZ_UI = (function () {
     '    </div>',
 
     '  </div>',
+    '  <div class="body" data-pane="files" style="display:none">',
+    '    <div class="fsearch">',
+    '      <input type="text" data-ref="fSearch" placeholder="筛选文件名或 ID" autocomplete="off" spellcheck="false">',
+    '      <button data-act="fscan" data-ref="fScan">扫描</button>',
+    '    </div>',
+    '    <div class="fact">',
+    '      <button data-act="fall" data-ref="fAll">全选</button>',
+    '      <button class="pri" data-act="fdl" data-ref="fDl">下载选中</button>',
+    '      <button data-act="fclear" data-ref="fClear">清空</button>',
+    '    </div>',
+    '    <div class="fmsg" data-ref="fMsg">仅下载你有权限访问的课程资料，请勿传播。</div>',
+    '    <div data-ref="fList"></div>',
+    '  </div>',
     '  <div class="st" data-ref="st">就绪<div class="bar" data-ref="bar"><i></i></div></div>',
     '  <div class="om" data-ref="oneMenu" style="display:none">',
     '    <button data-one="docx">导出当页 Word</button>',
@@ -173,7 +212,8 @@ window.__CXZ_UI = (function () {
 
     ['hd', 'sum', 'body', 'st', 'bar', 'toast', 'fmtTip', 'modeTip',
       'cMine', 'cCorrect', 'cAnalysis', 'cScore', 'cMark', 'cAudio', 'cVideo',
-      'nav', 'qN', 'qList', 'ball', 'ballN'].forEach((k) => {
+      'nav', 'qN', 'qList', 'ball', 'ballN',
+      'fN', 'fSearch', 'fScan', 'fAll', 'fDl', 'fClear', 'fMsg', 'fList'].forEach((k) => {
       el[k] = root.querySelector('[data-ref="' + k + '"]');
     });
 
@@ -259,6 +299,24 @@ window.__CXZ_UI = (function () {
     root.querySelector('[data-act="qclear"]').onclick = () => {
       window.dispatchEvent(new CustomEvent('__cxz_queue_op', { detail: { op: 'clear' } }));
     };
+
+    /* 课程文件：按钮发事件给 content/main.js，由 window.__CXZ_FILES 处理 */
+    const fFire = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail: detail || {} }));
+    root.querySelector('[data-act="fscan"]').onclick = () => fFire('__cxz_files_scan');
+    root.querySelector('[data-act="fall"]').onclick = () => fFire('__cxz_files_toggle_all');
+    root.querySelector('[data-act="fdl"]').onclick = () => fFire('__cxz_files_dl');
+    root.querySelector('[data-act="fclear"]').onclick = () => fFire('__cxz_files_clear');
+    el.fSearch.addEventListener('input', () => renderFiles());
+    el.fSearch.addEventListener('keydown', (e) => e.stopPropagation());
+    el.fList.addEventListener('change', (e) => {
+      const cb = e.target;
+      if (cb && cb.matches && cb.matches('input[data-fk]')) fFire('__cxz_files_toggle', { key: cb.dataset.fk });
+    });
+    el.fList.addEventListener('click', (e) => {
+      const st = (e.target && e.target.closest) ? e.target.closest('.fs.err[data-fk]') : null;
+      if (st) fFire('__cxz_files_retry', { key: st.dataset.fk });
+      e.stopPropagation();
+    });
 
     /* 悬浮球 */
     let ballDrag = null, ballMoved = false;
@@ -377,6 +435,50 @@ window.__CXZ_UI = (function () {
     go.disabled = !qs.length;
   }
 
+  /* 课程文件列表（content/files.js 调 renderFiles 推过来） */
+  let filesView = { items: [], total: 0, selected: 0, running: false, msg: '' };
+  function renderFiles(v) {
+    if (v) filesView = v;
+    mount();
+    if (el.fN) el.fN.textContent = String(filesView.total || 0);
+    const q = String(el.fSearch.value || '').trim().toLowerCase();
+    const list = (filesView.items || []).filter((it) => !q ||
+      String(it.name || '').toLowerCase().includes(q) ||
+      String(it.key || '').toLowerCase().includes(q));
+    const box = el.fList;
+    if (box) {
+      if (!list.length) {
+        box.innerHTML = '<div class="fempty">' + (filesView.total
+          ? '没有匹配的文件'
+          : '尚未捕获到文件。打开课程章节或资料页面并滚动浏览，文件会自动出现在这里。') + '</div>';
+      } else {
+        box.innerHTML = list.map((it) => {
+          const st = it.status;
+          const cls = st === 'downloading' ? 'run' : (st === 'done' ? 'ok' :
+            (st === 'direct' ? 'direct' : (st === 'error' ? 'err' : '')));
+          const txt = st === 'downloading' ? '下载中…' : (st === 'done' ? '已完成' :
+            (st === 'direct' ? '浏览器下载' : (st === 'error' ? '重试' : '')));
+          const title = st === 'error' && it.error ? ' title="' + esc(it.error) + '"' : '';
+          const tags = [it.ext, it.sizeText, it.sourceText].filter(Boolean).map(esc).join(' · ');
+          return '<div class="frow">' +
+            '<input type="checkbox" data-fk="' + esc(it.key) + '"' + (it.selected ? ' checked' : '') + '>' +
+            '<span class="fn" title="' + esc(it.name) + '">' + esc(it.name) + '</span>' +
+            '<span class="ftg">' + tags + '</span>' +
+            '<span class="fs ' + cls + '" data-fk="' + esc(it.key) + '"' + title + '>' + txt + '</span>' +
+            '</div>';
+        }).join('');
+      }
+    }
+    if (el.fDl) {
+      el.fDl.disabled = !!filesView.running;
+      el.fDl.textContent = filesView.running ? '正在下载…' : (filesView.selected ? '下载选中 (' + filesView.selected + ')' : '下载选中');
+    }
+    if (el.fAll) el.fAll.textContent = (filesView.total > 0 && filesView.selected === filesView.total) ? '取消全选' : '全选';
+    if (el.fScan) el.fScan.disabled = !!filesView.running;
+    if (el.fClear) el.fClear.disabled = !!filesView.running;
+    if (el.fMsg) el.fMsg.textContent = filesView.msg || '仅下载你有权限访问的课程资料，请勿传播。';
+  }
+
   let queueN = 0;
   let tt = null;
   function toast(m) {
@@ -465,5 +567,5 @@ window.__CXZ_UI = (function () {
   }
 
   return { mount, show, hide, toggle, fill, toast, status, busy, readOpts, setQueue, renderQueue, setQueueBtn,
-    toBall, fromBall, switchPane, getData: () => data };
+    toBall, fromBall, switchPane, renderFiles, getData: () => data };
 })();

@@ -38,6 +38,56 @@
     return String(s == null ? '' : s).replace(/\u00a0/g, ' ').trim();
   }
 
+  /* ---- 富文本：把公式图片还原成 $tex$ ----
+   * 数学作业的公式是 <img class="ans-latex-moudle" data="%22%5Cfrac...%22">，
+   * innerText 里什么都没有，题干 / 解析会变成「由曲线与围成的图形…」这种缺字的句子。
+   * 这里走 DOM 把公式原文变回 $...$，其它图片在需要时变成 ![图](url)。 */
+  function decodeTex(im) {
+    let v = im.getAttribute('data') || '';
+    if (!v) return '';
+    try { v = decodeURIComponent(v); } catch (e) { return ''; }
+    try { const j = JSON.parse(v); if (typeof j === 'string') v = j; } catch (e) { /* 不是 JSON 串 */ }
+    return String(v || '').replace(/\\\\/g, '\\').trim();
+  }
+
+  function richText(el, opt) {
+    if (!el) return '';
+    const o = opt || {};
+    let out = '';
+    const walk = function (n) {
+      if (n.nodeType === 3) { out += n.nodeValue; return; }
+      if (n.nodeType !== 1) return;
+      const tag = n.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return;
+      if (tag === 'BR') { out += '\n'; return; }
+      if (tag === 'IMG') {
+        const cls = String(n.className || '');
+        if (/ans-latex-moudle|ans-edrawmath-moudle/.test(cls)) {
+          const tex = decodeTex(n);
+          if (tex) out += '$' + tex + '$';
+          return;
+        }
+        if (/marking_|answerIcon|icon_/i.test(cls)) return;
+        const alt = norm(n.getAttribute('alt') || '');
+        if (alt && (alt.indexOf('\\') >= 0 || /[\^_]\{?\d/.test(alt))) { out += '$' + alt + '$'; return; }
+        const src = n.currentSrc || n.src || n.getAttribute('data-src') || '';
+        if (o.images && src && /^https?:/i.test(src)) out += '![图](' + src + ')';
+        return;
+      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        const t = n.value || '';
+        if (t) out += t;
+        return;
+      }
+      const block = /^(DIV|P|LI|UL|OL|TR|TABLE|TBODY|THEAD|H[1-6]|SECTION|ARTICLE|BLOCKQUOTE|PRE)$/.test(tag);
+      if (block) out += '\n';
+      for (let i = 0; i < n.childNodes.length; i++) walk(n.childNodes[i]);
+      if (block) out += '\n';
+    };
+    walk(el);
+    return out.replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
   function kindOf(name, url) {
     const s = (name || '') + ' ' + (url || '');
     return /\.(mp4|m4v|webm|mov|avi|mkv)(\?|#|$)/i.test(s) ? 'video' : 'audio';
@@ -97,7 +147,7 @@
   /* ---------------- 单个题目 ---------------- */
 
   function parseQuestion(el, no) {
-    const raw = norm(el.innerText).replace(/\r/g, '');
+    const raw = richText(el).replace(/\r/g, '');
     const lines = raw.split('\n').map(norm).filter(Boolean);
 
     let type = '';
@@ -147,6 +197,9 @@
           .replace(/\n?\s*\d+(?:\.\d+)?\s*积分\s*$/g, '')
           .replace(/\n?\s*AI讲解\s*$/g, '')
           .trim();
+        // 知识点另起一行（超星页面里是「知识点：」+ 下一行的标签）
+        analysis = analysis.replace(/\s*知识点\s*[:：]\s*/g, '\n知识点：')
+          .replace(/\n{2,}/g, '\n').replace(/^\n+|\n+$/g, '').trim();
         break; // 解析之后的内容归解析
       }
 
@@ -187,7 +240,7 @@
     // 那里没有选项和「:;」这类批阅标记 —— 有就直接用它，别拿整块的文本
     const qt = el.querySelector('.qtContent');
     if (qt) {
-      const s2 = norm(qt.textContent).replace(/\s+/g, ' ').trim();
+      const s2 = norm(richText(qt)).replace(/\s+/g, ' ').trim();
       if (s2 && s2.length >= 2) stem = s2;
     }
     // 去掉题干尾部的「(20.0分)」这种分值
@@ -233,6 +286,7 @@
     el.querySelectorAll('img').forEach((im) => {
       const cls = String(im.className || '') + ' ' + String(im.getAttribute('class') || '');
       if (/marking_|answerIcon|icon_/i.test(cls)) return;
+      if (/ans-latex-moudle|ans-edrawmath-moudle/.test(cls)) return;
       const src = im.currentSrc || im.src || im.getAttribute('data-src') || '';
       if (!src || !/^https?:/i.test(src)) return;
       const w = im.naturalWidth || Number(im.getAttribute('width')) || 0;
@@ -280,12 +334,11 @@
       });
       if (lis.length >= 2) {
         const st = lis.map((n, i) => {
-          const t2 = norm(n.innerText).replace(/\s+/g, ' ').trim();
+          const t2 = norm(richText(n)).replace(/\s+/g, ' ').trim();
           const im = n.querySelector('img.ans-latex-moudle');
           let tex = '';
           if (im) {
-            try { tex = decodeURIComponent(im.getAttribute('data') || ''); } catch (e) { tex = ''; }
-            tex = tex.replace(/^"+|"+$/g, '').replace(/\\\\/g, '\\').trim();
+            tex = decodeTex(im);
             if (tex) pushTex(tex);
           }
           const m2 = t2.match(/^([A-H])\s*[.、．:：]?\s*([\s\S]*)$/);
@@ -329,7 +382,7 @@
 
     /* 文字兜底：批阅页有时不给 class，只在正文里写「正确答案：B」「我的答案：B」；
        填空还常写成「我的答案：甲；乙」或每空一段。这一层只在前面的结构化读法失手时才动手。 */
-    const whole = norm(el.innerText).replace(/\s+/g, ' ');
+    const whole = norm(richText(el)).replace(/\s+/g, ' ');
     if (!correct) {
       const mc = whole.match(/(?:正确答案|参考答案)\s*[:：]\s*([^\n]{1,400}?)(?=\s*(?:我的答案|本题得分|答案解析|解析|$))/);
       if (mc && mc[1].trim()) correct = mc[1].replace(/[；;]\s*$/, '').trim();

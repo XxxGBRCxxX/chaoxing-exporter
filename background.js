@@ -1,9 +1,114 @@
 /* 后台：解析媒体直链 + 取字节
  * 放后台的原因：CDN 是跨域的，页面里 fetch 会被 CORS 拦；service worker 有 host_permissions。
  */
+
 'use strict';
 
 const CONCURRENCY = 3;
+
+/* ================= 课程文件：状态接口 + 分片取字节 ================= */
+
+const CX_REFERER = 'https://mooc1.chaoxing.com/ananas/modules/pdf/index.html?v=2026-0312-1153';
+const FILE_MAX_BYTES = 300 * 1024 * 1024;
+const filePending = new Map();
+let fileSeq = 0;
+
+function s(v) { return (typeof v === 'string') ? v.trim() : ''; }
+
+function walkJson(node, visit, depth, budget) {
+  if (!node || typeof node !== 'object' || depth > 10 || budget.n <= 0) return;
+  budget.n--;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) walkJson(node[i], visit, depth + 1, budget);
+    return;
+  }
+  visit(node);
+  for (const k in node) {
+    if (!Object.prototype.hasOwnProperty.call(node, k)) continue;
+    const v = node[k];
+    if (v && typeof v === 'object') walkJson(v, visit, depth + 1, budget);
+  }
+}
+
+function collectStatusUrls(data) {
+  const primary = [];
+  const secondary = [];
+  const push = function (arr, v) {
+    let x = s(v);
+    if (!x) return;
+    if (x.indexOf('//') === 0) x = 'https:' + x;
+    else if (x.charAt(0) === '/' && x.charAt(1) !== '/') x = 'https://mooc1.chaoxing.com' + x;
+    if (!/^https?:\/\//i.test(x) || arr.indexOf(x) >= 0) return;
+    arr.push(x);
+  };
+  walkJson(data, function (obj) {
+    push(primary, obj.download);
+    push(primary, obj.downloadUrl);
+    push(primary, obj.download_url);
+    push(primary, obj.http);
+    push(primary, obj.fileUrl);
+    push(primary, obj.url);
+    push(secondary, obj.pdf);
+    push(secondary, obj.pdfUrl);
+  }, 0, { n: 300 });
+  return primary.concat(secondary);
+}
+
+function statusName(data) {
+  let found = '';
+  walkJson(data, function (obj) {
+    if (found) return;
+    const n = s(obj.filename) || s(obj.fileName) || s(obj.name) || s(obj.dataname);
+    if (n && /\.[A-Za-z0-9]{1,10}$/.test(n)) found = n;
+  }, 0, { n: 300 });
+  return found;
+}
+
+async function queryStatus(objectId, flag) {
+  const base = 'https://mooc1.chaoxing.com/ananas/status/' + encodeURIComponent(objectId);
+  const ts = Date.now();
+  const flagPart = flag ? ('k=' + encodeURIComponent(flag) + '&') : '';
+  const variants = [];
+  const add = function (u) { if (variants.indexOf(u) < 0) variants.push(u); };
+  add(base + '?' + flagPart + 'flag=normal&ro=0&_dc=' + ts);
+  add(base + '?flag=normal&_dc=' + ts);
+  if (flag) add(base + '?k=' + encodeURIComponent(flag) + '&_dc=' + ts);
+  add(base + '?_dc=' + ts);
+  add('https://mooc1-1.chaoxing.com/ananas/status/' + encodeURIComponent(objectId) + '?' + flagPart + 'flag=normal&ro=0&_dc=' + ts);
+
+  let lastErr = '';
+  for (const u of variants) {
+    try {
+      const r = await fetch(u, { credentials: 'include', headers: { Referer: CX_REFERER } });
+      if (!r.ok) { lastErr = '状态接口 HTTP ' + r.status; continue; }
+      const data = await r.json();
+      const urls = collectStatusUrls(data);
+      if (!urls.length) { lastErr = '状态接口未返回下载字段'; continue; }
+      const f = s(data.k) || s(data.flag);
+      return { ok: true, urls, name: statusName(data), flag: /^[A-Za-z0-9+/=_-]{6,300}$/.test(f) ? f : '' };
+    } catch (e) {
+      lastErr = e.message || '请求失败';
+    }
+  }
+  return { ok: false, urls: [], error: lastErr || '状态接口不可用' };
+}
+
+async function fileFetchOpen(url) {
+  const r = await fetch(url, { credentials: 'include', headers: { Referer: CX_REFERER } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (!buf.length) throw new Error('下载内容为空');
+  if (buf.length > FILE_MAX_BYTES) throw new Error('文件太大（' + Math.round(buf.length / 1048576) + 'MB），请用页面内直链下载');
+  const id = 'cf' + (++fileSeq);
+  filePending.set(id, buf);
+  return {
+    ok: true,
+    id,
+    size: buf.length,
+    contentType: (r.headers.get('content-type') || '').toLowerCase(),
+    contentDisposition: r.headers.get('content-disposition') || ''
+  };
+}
 
 function b64FromU8(u8) {
   let bin = '';
@@ -88,115 +193,40 @@ async function pool(items, origin, onTick) {
   return out;
 }
 
-
-/* ---------------- 批量导入：一串链接 → 逐个开后台标签、抓快照、入队 ---------------- */
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function waitComplete(tabId, timeout) {
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const t = setTimeout(() => {
-      if (done) return;
-      done = true;
-      chrome.tabs.onUpdated.removeListener(onUpd);
-      reject(new Error('页面加载超时'));
-    }, timeout || 25000);
-    const onUpd = (id, info) => {
-      if (id !== tabId || info.status !== 'complete' || done) return;
-      done = true;
-      clearTimeout(t);
-      chrome.tabs.onUpdated.removeListener(onUpd);
-      resolve();
-    };
-    chrome.tabs.onUpdated.addListener(onUpd);
-    chrome.tabs.get(tabId, (tab) => {
-      if (!chrome.runtime.lastError && tab && tab.status === 'complete' && !done) {
-        done = true;
-        clearTimeout(t);
-        chrome.tabs.onUpdated.removeListener(onUpd);
-        resolve();
-      }
-    });
-  });
-}
-
-function sendTo(tabId, msg) {
-  return new Promise((resolve) => {
-    chrome.tabs.sendMessage(tabId, msg, (r) => {
-      resolve(chrome.runtime.lastError ? null : r);
-    });
-  });
-}
-
-function getQueue() {
-  return new Promise((res) => {
-    chrome.storage.local.get({ cxzQueue: [] }, (c) => res(Array.isArray(c.cxzQueue) ? c.cxzQueue : []));
-  });
-}
-function setQueue(q) {
-  return new Promise((res) => chrome.storage.local.set({ cxzQueue: q }, res));
-}
-function setBatch(p) {
-  return new Promise((res) => chrome.storage.local.set({ cxzBatch: p }, res));
-}
-
-/* 一次只开一个标签：多个 chaoxing 页面同时加载会互相抢带宽，也更容易触发风控 */
-async function startBatch(urls) {
-  const list = (urls || []).map((u) => String(u).trim()).filter((u) => /^https?:\/\//i.test(u));
-  const uniq = Array.from(new Set(list));
-  const state = { running: true, total: uniq.length, done: 0, ok: 0, failed: [], startedAt: Date.now() };
-  await setBatch(state);
-  if (!uniq.length) {
-    await setBatch({ running: false, total: 0, done: 0, ok: 0, failed: [], error: '没有可用的链接' });
-    return { ok: false, error: '没有可用的链接' };
-  }
-
-  const queue = await getQueue();
-  for (let i = 0; i < uniq.length; i++) {
-    const url = uniq[i];
-    state.current = url;
-    await setBatch(state);
-    let tabId = null;
-    try {
-      const tab = await chrome.tabs.create({ url, active: false });
-      tabId = tab.id;
-      await waitComplete(tabId, 25000);
-      let doc = null;
-      for (let k = 0; k < 15 && !doc; k++) {
-        const r = await sendTo(tabId, { type: 'CXZ_SNAPSHOT' });
-        if (r && r.ok && r.doc) doc = r.doc;
-        else await sleep(700);
-      }
-      if (!doc) throw new Error('页面没就绪（多半要登录，或这页没有题目）');
-      const at = queue.findIndex((x) => x.href === doc.href);
-      if (at >= 0) queue[at] = doc; else queue.push(doc);
-      await setQueue(queue);
-      state.ok++;
-    } catch (e) {
-      state.failed.push({ url, error: e.message });
-    } finally {
-      if (tabId != null) { try { await chrome.tabs.remove(tabId); } catch (e) {} }
-    }
-    state.done++;
-    await setBatch(state);
-  }
-
-  state.running = false;
-  state.current = '';
-  state.finishedAt = Date.now();
-  await setBatch(state);
-  try { chrome.action.setBadgeText({ text: '' }); } catch (e) {}
-  return { ok: true, total: uniq.length, okCount: state.ok, failed: state.failed };
-}
-
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg) return;
 
-  // 批量导入：popup 把一串链接丢过来，后台逐个开标签抓快照
-  if (msg.type === 'CXZ_BATCH') {
-    startBatch(msg.urls || []).then((r) => reply(r)).catch((e) => reply({ ok: false, error: e.message }));
+  if (msg.type === 'CXZ_FILE_STATUS') {
+    queryStatus(msg.objectId || '', msg.flag || '')
+      .then((r) => reply(r))
+      .catch((e) => reply({ ok: false, urls: [], error: e.message }));
     return true;
+  }
+
+  if (msg.type === 'CXZ_FILE_FETCH') {
+    const action = msg.action;
+    if (action === 'open') {
+      fileFetchOpen(msg.url)
+        .then((r) => reply(r))
+        .catch((e) => reply({ ok: false, error: e.message }));
+      return true;
+    }
+    if (action === 'chunk') {
+      const buf = filePending.get(msg.id);
+      if (!buf) { reply({ ok: false, error: '文件句柄已失效' }); return; }
+      const off = Math.max(0, Number(msg.offset) || 0);
+      const len = Math.max(0, Number(msg.length) || 0);
+      const part = buf.subarray(off, Math.min(buf.length, off + len));
+      reply({ ok: true, b64: toB64(part), done: off + part.length >= buf.length });
+      return;
+    }
+    if (action === 'close') {
+      filePending.delete(msg.id);
+      reply({ ok: true });
+      return;
+    }
+    reply({ ok: false, error: '未知 action' });
+    return;
   }
 
   // 打印 / 另存为 PDF：存好 HTML，再开扩展自己的打印页

@@ -229,30 +229,6 @@
     };
   }
 
-
-  /* 从「课程目录」这类页面上一把抓出所有作业/测验/章节自测的链接
-   * 只认真实存在的 href 形态，不猜；抓不到就回空数组，让用户自己贴链接 */
-  function collectQuestionLinks() {
-    const PAT = [
-      /\/work\/doHomeWorkNew/i,
-      /\/work\/selectWorkQuestionYiPiYue/i,
-      /\/exam\/test\//i,
-      /\/mooc-ans\/work\//i
-    ];
-    const seen = new Map();
-    document.querySelectorAll('a[href]').forEach((a) => {
-      let u;
-      try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { return; }
-      if (!PAT.some((re) => re.test(u.pathname))) return;
-      u.hash = '';
-      const key = u.href;
-      if (!seen.has(key)) {
-        seen.set(key, { url: key, title: (a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) });
-      }
-    });
-    return Array.from(seen.values());
-  }
-
   async function queueAdd() {
     const d = data || scan(true);
     if (!d || !d.total) { UI().toast('这个页面没识别到题目'); return; }
@@ -428,14 +404,6 @@
         }
       }
 
-      /* 索引页：压缩包里多一个「先扫一眼」的入口，内容与正文同源（都来自 jobs 的 model） */
-      try {
-        files.push({
-          name: 'index.html',
-          data: enc.encode(window.CXZ_INDEX.build(jobs.map((j) => ({ name: j.name, model: j.model }))))
-        });
-      } catch (e) { /* 索引页失败不影响主文档 */ }
-
       UI().status('打包…', '', 92);
       const zipBytes = window.CXZ_ZIP.make(files);
       const zipName = base + '-' + stamp() + '.zip';
@@ -475,6 +443,22 @@
   window.addEventListener('__cxz_queue_toggle', queueToggle);
   window.addEventListener('__cxz_export_one', (e) => exportOne((e.detail || {}).fmt));
 
+  /* ---------------- 课程文件（content/files.js 的 window.__CXZ_FILES） ---------------- */
+
+  const filesApi = () => window.__CXZ_FILES || null;
+  window.addEventListener('__cxz_files_scan', () => { const f = filesApi(); if (f) f.scan(); });
+  window.addEventListener('__cxz_files_toggle_all', () => { const f = filesApi(); if (f) f.toggleAll(); });
+  window.addEventListener('__cxz_files_dl', () => { const f = filesApi(); if (f) f.downloadSelected(); });
+  window.addEventListener('__cxz_files_clear', () => { const f = filesApi(); if (f) f.clear(); });
+  window.addEventListener('__cxz_files_toggle', (e) => {
+    const f = filesApi(); if (!f) return;
+    f.toggle((e.detail || {}).key);
+  });
+  window.addEventListener('__cxz_files_retry', (e) => {
+    const f = filesApi(); if (!f) return;
+    f.retry((e.detail || {}).key);
+  });
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!msg || !msg.type) return;
     if (msg.type === 'CXZ_TOGGLE') {
@@ -487,16 +471,6 @@
     if (msg.type === 'CXZ_RESCAN') {
       const d = scan(false);
       reply({ ok: true, total: d ? d.total : 0, title: d ? d.title : '' });
-      return;
-    }
-    if (msg.type === 'CXZ_COLLECT_LINKS') {
-      reply({ ok: true, urls: collectQuestionLinks() });
-      return;
-    }
-    if (msg.type === 'CXZ_SNAPSHOT') {
-      const d2 = data || scan(true);
-      if (!d2 || !d2.total) { reply({ ok: false, error: '这一页没识别到题目' }); return; }
-      reply({ ok: true, doc: snapshot(d2) });
       return;
     }
     if (msg.type === 'CXZ_STAT') {
@@ -520,10 +494,10 @@
       if (!hasPage && q.length) {
         UI().status('本页没有题目，队列里攒了 ' + q.length + ' 项，可直接点「导出压缩包」', 'ok', 0);
       }
-      if (c.autoShow !== false && (hasPage || q.length)) UI().toBall();
     });
-    // 默认悬浮球：这页有题目也先收成球，点一下才展开面板
-    if (c.autoShow !== false && hasPage) UI().toBall();
+    // 默认悬浮球：任何超星页面都常驻（点开可看题目 / 课程文件 / 队列），登录页除外
+    const loginPage = /passport|sso|login/i.test(location.pathname);
+    if (c.autoShow !== false && !loginPage) UI().toBall();
   });
 
   document.addEventListener('keydown', (e) => {
